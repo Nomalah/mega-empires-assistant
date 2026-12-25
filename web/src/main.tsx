@@ -1,3 +1,4 @@
+import "@fontsource/alegreya-sans-sc/800.css";
 import "@fontsource/barlow-condensed/500.css";
 import "@fontsource/barlow-condensed/700.css";
 import "./styles.css";

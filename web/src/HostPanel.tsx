@@ -4,7 +4,7 @@ import { empireName, eraAt, lastSpace, mustGoBack, nextRequirement, waitingFor, 
 import { call, getHostToken, useAction, useGame } from "./api.ts";
 import { setupFor } from "../../shared/setups.ts";
 import { EmpireMap } from "./EmpireMap.tsx";
-import { GameStatus, Problem, Swatch } from "./ui.tsx";
+import { Bar, GameStatus, Problem } from "./ui.tsx";
 
 export type HostAct = (body: object) => Promise<boolean>;
 
@@ -140,8 +140,7 @@ export function HostPanel({ code }: { code: string }) {
                       disabled={busy || game.people.some((p) => p.empire === id)}
                       onChange={(e) => void act({ type: "setInPlay", empire: id, on: e.currentTarget.checked })}
                     />
-                    <Swatch empire={id} />
-                    {name}
+                    <Bar empire={id} />
                   </label>
                 ))}
               </div>
@@ -223,7 +222,7 @@ function EmpireRow({ game, p, busy, act }: { game: PublicGame; p: Player; busy: 
   );
   return (
     <tr>
-      <th><Swatch empire={p.empire} />{name}</th>
+      <th><Bar empire={p.empire} /></th>
       <td>{number("census", MAX_TOKENS)}</td>
       <td>{number("cities", MAX_CITIES)}</td>
       <td>{number("ast", lastSpace(p.empire, config), 1)} <small>{ERAS[eraAt(p.empire, p.ast, config)]!.short}</small></td>

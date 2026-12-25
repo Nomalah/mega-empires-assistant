@@ -6,7 +6,7 @@ import { blocksOf } from "../../shared/setups.ts";
 import { useGame, useWakeLock } from "./api.ts";
 import { mapBox } from "./EmpireMap.tsx";
 import { HostButtons, HostMap, RejoinRequests, SetupNote, useHost, type HostAct } from "./HostPanel.tsx";
-import { GameStatus, Problem, Swatch } from "./ui.tsx";
+import { Bar, BlockSymbol, GameStatus, Marker, Problem } from "./ui.tsx";
 
 export function Display({ code }: { code: string }) {
   const { game, online, missing } = useGame(code);
@@ -96,9 +96,16 @@ function Board({ game }: { game: PublicGame }) {
   // Large games count cities, and deal trade cards, separately for each block.
   const blockOf = blocksOf(players.map((p) => p.empire));
   const blocks = (["West", "East", "Far East"] as const).filter((b) => [...blockOf.values()].includes(b));
+  // Markers shrink when many empires have the same number of cities, so the list always fits.
+  const perRow = blocks.length === 3 ? 2 : blocks.length === 2 ? 3 : 6;
+  const markerRows = cityRows.reduce((sum, n) => {
+    const same = players.filter((p) => p.cities === n);
+    const most = Math.max(...(blocks.length > 0 ? blocks : [undefined]).map((b) => same.filter((p) => blockOf.get(p.empire) === b).length));
+    return sum + Math.max(1, Math.ceil(most / perRow));
+  }, 0);
 
   return (
-    <div class="board" style={{ "--rows": players.length }}>
+    <div class={`board ${players.length > 14 ? "crowded" : ""}`} style={{ "--rows": players.length, "--marker-rows": markerRows, "--per-row": perRow }}>
       <header>
         <div class="turn">Turn <b>{game.turn}</b></div>
         <div class="now">
@@ -132,13 +139,12 @@ function Board({ game }: { game: PublicGame }) {
           {players.map((p) => (
             <div class="grid-row" key={p.empire}>
               <span class={`name ${waiting.includes(p) ? "late" : ""}`}>
-                <Swatch empire={p.empire} />
-                <span>{empireName(p.empire)}</span>
+                <Bar empire={p.empire} />
                 <i>{p.confirmed ? "✓" : ""}</i>
               </span>
               {spaces.map((s) => (
                 <span key={s} class={`cell era-${eraAt(p.empire, s, config)}`}>
-                  {s === p.ast && <b style={{ background: getEmpire(p.empire).color }} />}
+                  {s === p.ast && <Marker empire={p.empire} />}
                 </span>
               ))}
             </div>
@@ -151,8 +157,8 @@ function Board({ game }: { game: PublicGame }) {
         <ol>
           {order.map((p) => (
             <li key={p.empire}>
-              <Swatch empire={p.empire} />
-              <span>{empireName(p.empire)}{p.military && <small> Military</small>}</span>
+              <Bar empire={p.empire} />
+              {p.military && <small>Military</small>}
               <b>{p.census ?? "–"}</b>
             </li>
           ))}
@@ -162,14 +168,14 @@ function Board({ game }: { game: PublicGame }) {
       <section class="cities">
         <h2>Cities</h2>
         <dl class={blocks.length > 0 ? "blocks" : ""}>
-          {blocks.length > 0 && <div class="block-names"><dt />{blocks.map((b) => <dd key={b}>{b}</dd>)}</div>}
+          {blocks.length > 0 && <div class="block-names"><dt />{blocks.map((b) => <dd key={b}><BlockSymbol block={b} />{b}</dd>)}</div>}
           {cityRows.map((n) => (
             <div key={n}>
               <dt>{n}</dt>
               {(blocks.length > 0 ? blocks : [undefined]).map((block) => (
                 <dd key={block ?? "all"}>
                   {players.filter((p) => p.cities === n && blockOf.get(p.empire) === block).map((p) => (
-                    <span key={p.empire}><Swatch empire={p.empire} />{empireName(p.empire)}</span>
+                    <Marker key={p.empire} empire={p.empire} />
                   ))}
                 </dd>
               ))}

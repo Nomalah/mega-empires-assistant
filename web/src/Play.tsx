@@ -8,7 +8,7 @@ import { blocksOf } from "../../shared/setups.ts";
 import { ApiError, call, getSeat, setSeat, useAction, useGame, useWakeLock, type Seat } from "./api.ts";
 import { canPush, isInstalled, isIos, turnOnPush } from "./push.ts";
 import { EmpireMap, mapBox } from "./EmpireMap.tsx";
-import { GameStatus, Problem, retryImage, Stepper, Swatch } from "./ui.tsx";
+import { BlockSymbol, GameStatus, Marker, Problem, retryImage, Stepper } from "./ui.tsx";
 
 export function Play({ code }: { code: string }) {
   const [seat, setSeatState] = useState(() => getSeat(code));
@@ -44,8 +44,7 @@ export function Play({ code }: { code: string }) {
     <main class="page play">
       {!online && <p class="offline" role="status">Connection lost. Trying again…</p>}
       <header class="who">
-        {me.empire && <Swatch empire={me.empire} />}
-        <strong>{me.empire ? empireName(me.empire) : me.name}</strong>
+        {me.empire ? <Marker empire={me.empire} /> : <strong>{me.name}</strong>}
         <span>{me.empire && `${me.name} · `}Game {code}</span>
       </header>
       {me.empire && <img class="portrait" src={`/graphics/empires/${me.empire}.webp`} alt="" onError={retryImage} />}
@@ -177,8 +176,8 @@ function WaitingRoom({ game, me, busy, act }: { game: PublicGame; me: string; bu
                 style={free(id) ? { borderColor: getEmpire(id).color } : undefined}
                 onClick={() => pick(id)}
               >
-                <Swatch empire={id} />
-                <span>{empireName(id)}<small>{id === mine ? "Yours. Tap to give it up." : holder?.name}</small></span>
+                <Marker empire={id} />
+                <span class="sub"><small>{id === mine ? "Yours. Tap to give it up." : holder?.name}</small></span>
               </button>
             </li>
           );
@@ -237,7 +236,7 @@ function Turn({ game, player, busy, act }: { game: PublicGame; player: Player; b
       <p class="todo">{phase.todo}</p>
       {game.phase === MOVEMENT_PHASE && <p class="big">You move <b>{place}</b> of {order.length}</p>}
       {game.phase === 0 && player.cities > 0 && <p class="big"><b>{player.cities * 2}</b> tokens at the normal tax rate</p>}
-      {phase.name === "Trade Cards" && <p class="big"><b>{player.cities}</b> trade cards{block && ` from the ${block} block`}</p>}
+      {phase.name === "Trade Cards" && <p class="big"><b>{player.cities}</b> trade cards{block && <> from the <BlockSymbol block={block} /> {block} block</>}</p>}
 
       {!config.confirm[game.phase] ? (
         <p class="waiting">The host moves this phase on.</p>

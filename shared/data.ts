@@ -57,6 +57,12 @@ const isFarEast = (e: Empire) => e.set !== "west" && e.set !== "east";
 /** In A.S.T.-Ranking order. Where a number repeats, the West or East empire goes first. */
 export const EMPIRES = LIST.toSorted((a, b) => a.ast - b.ast || Number(isFarEast(a)) - Number(isFarEast(b)));
 
+/** The number on an empire's marker. The Far East's have a dot, because the West and East use the same numbers. */
+export const markerNumber = (id: string) => {
+  const e = getEmpire(id);
+  return isFarEast(e) ? `${e.ast}.` : `${e.ast}`;
+};
+
 export function getEmpire(id: string): Empire {
   const empire = EMPIRES.find((e) => e.id === id);
   if (!empire) throw new Error(`Unknown empire ${id}`);

@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
-import { getEmpire } from "../../shared/data.ts";
+import { getEmpire, markerNumber } from "../../shared/data.ts";
+import type { Block } from "../../shared/setups.ts";
 
 /** Asks for a picture again if the server was away when the page first needed it. */
 export function retryImage(event: Event) {
@@ -13,6 +14,43 @@ export function retryImage(event: Event) {
 
 export const Swatch = ({ empire }: { empire: string }) => (
   <img class="swatch" src={`/graphics/tokens/${empire}.webp`} style={{ background: getEmpire(empire).color }} alt="" onError={retryImage} />
+);
+
+/** The game prints even numbers in white and odd ones in black. */
+const blockStyle = (empire: string) => {
+  const { ast, color } = getEmpire(empire);
+  return { background: color, color: ast % 2 === 0 ? "#fff" : "#000" };
+};
+
+/** An empire's square marker from the game, with its number and name. */
+export const Marker = ({ empire }: { empire: string }) => (
+  <span class="marker" style={blockStyle(empire)}>
+    <b>{markerNumber(empire)}</b>
+    <span class={getEmpire(empire).name.length > 8 ? "long" : ""}>{getEmpire(empire).name}</span>
+  </span>
+);
+
+/** An empire's bar from the edge of the A.S.T., with its number, name and picture. */
+export const Bar = ({ empire }: { empire: string }) => (
+  <span class="bar" style={blockStyle(empire)}>
+    <b>{markerNumber(empire)}</b>
+    <span>{getEmpire(empire).name}</span>
+    <Swatch empire={empire} />
+  </span>
+);
+
+const STAR = Array.from({ length: 16 }, (_, i) => {
+  const reach = i % 2 === 1 ? 29 : i % 4 === 0 ? 50 : 43;
+  const angle = (i * Math.PI) / 8;
+  return `${(50 + reach * Math.sin(angle)).toFixed(1)},${(50 - reach * Math.cos(angle)).toFixed(1)}`;
+}).join(" ");
+
+/** The symbol of a trade block, as printed on its trade cards. */
+export const BlockSymbol = ({ block }: { block: Block }) => (
+  <svg class={`block-symbol ${block[0]}`} viewBox="0 0 100 100" aria-hidden="true">
+    <polygon points={STAR} />
+    <text x="50" y="65">{block[0]}</text>
+  </svg>
 );
 
 export const Problem = ({ children }: { children: ComponentChildren }) =>
