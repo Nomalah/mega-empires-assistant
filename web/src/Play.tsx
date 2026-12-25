@@ -89,7 +89,7 @@ function Join({ game, removed, onJoin }: { game: PublicGame; removed: boolean; o
     return (
       <main class="page">
         <h1>Ask the host to let you back in</h1>
-        <p>They'll see a message on the projector that {name.trim()} wants to come back. Keep this page open.</p>
+        <p>Keep this page open until they do.</p>
         <button onClick={() => setPending(null)}>Use another name</button>
       </main>
     );
@@ -147,8 +147,8 @@ function WaitingRoom({ game, me, busy, act }: { game: PublicGame; me: string; bu
   if (game.status === "lobby")
     return (
       <>
-        <h1>You're in the waiting room</h1>
-        <p>You'll pick empires once everyone has joined. {game.people.length} {game.people.length === 1 ? "person is" : "people are"} here so far.</p>
+        <h1>Waiting room</h1>
+        <p>{game.people.length} here. You pick an empire once everyone has joined.</p>
         <ul class="names">{game.people.map((p) => <li key={p.id}>{p.name}</li>)}</ul>
       </>
     );
@@ -162,8 +162,8 @@ function WaitingRoom({ game, me, busy, act }: { game: PublicGame; me: string; bu
         {started
           ? "The game has started. Pick an empire that has nobody playing it, or ask the host to give you one."
           : mine
-            ? "The game starts when the host is ready. You can still switch."
-            : "Tap an empire in color on the map or in the list. First come, first served."}
+            ? "You can still switch until the host starts the game."
+            : "Tap one on the map or in the list."}
       </p>
       {!started && <PanMap game={game} mine={mine} canTap={(id) => !busy && free(id)} onTap={pick} />}
       <ul class="picker">

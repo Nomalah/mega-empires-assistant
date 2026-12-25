@@ -18,8 +18,9 @@
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {
+    "@fontsource/alegreya-sans": "^6.0.0",
     "@fontsource/alegreya-sans-sc": "^6.0.0",
-    "@fontsource/barlow-condensed": "^6.0.0",
+    "@fontsource/cinzel": "^6.0.0",
     "preact": "^11.3.0",
     "qrcode-generator": "^2.0.4",
     "web-push": "^4.0.0",

@@ -1,4 +1,3 @@
-import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useAction, useGame } from "./api.ts";
 import { asset, link } from "./env.ts";
@@ -11,18 +10,9 @@ export function TrialHome() {
   return (
     <main class="page">
       <div class="cover" style={{ paddingBottom: "4rem" }}><img class="logo" src={asset("graphics/logo.webp")} alt="Mega Empires" /></div>
-      <h1>Try a game on your own</h1>
-      <p>This trial runs entirely in this browser. You play the host and one player, and simulated players fill the other seats.</p>
-      <a class="button primary" href={link("/host")}>Start or continue a game</a>
-      <section class="stack">
-        <h2>What needs the real server</h2>
-        <ul>
-          <li>Other people joining from their own phones</li>
-          <li>Notifications</li>
-          <li>The host password</li>
-          <li>Coming back to a game on another device</li>
-        </ul>
-      </section>
+      <p>Trial version. The game runs in this browser only, against simulated players.</p>
+      <a class="button primary" href={link("/host")}>Start a game</a>
+      <p class="quiet">Joining from other phones, notifications and the host password need the real server.</p>
     </main>
   );
 }
@@ -73,8 +63,8 @@ export function TrialBar({ code, page }: { code: string; page: string }) {
 const WIDTH = 1280;
 const HEIGHT = 720;
 
-/** The projector view shrunk to fit a phone, with the host's buttons at a normal size below it. */
-export function SmallProjector({ code, children }: { code: string; children: ComponentChildren }) {
+/** The projector view shrunk to fit a phone. */
+export function SmallProjector({ code }: { code: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
   useEffect(() => {
@@ -84,11 +74,10 @@ export function SmallProjector({ code, children }: { code: string; children: Com
   }, []);
   return (
     <main class="small-projector">
-      <div class="screen" ref={box} style={{ height: `${HEIGHT * scale}px` }}>
+      <div ref={box} style={{ height: `${HEIGHT * scale}px` }}>
         <iframe title="Projector view" src={`${location.pathname}?frame#/display/${code}`} width={WIDTH} height={HEIGHT} style={{ transform: `scale(${scale})` }} />
       </div>
-      <p class="quiet">This is what the projector shows. Turn your phone sideways or pinch to see more.</p>
-      <div class="row">{children}</div>
+      <p class="quiet">The projector view is made for a big screen. Turn your phone sideways to see more.</p>
     </main>
   );
 }

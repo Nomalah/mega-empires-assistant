@@ -17,25 +17,34 @@ export const Swatch = ({ empire }: { empire: string }) => (
   <img class="swatch" src={asset(`graphics/tokens/${empire}.webp`)} style={{ background: getEmpire(empire).color }} alt="" onError={retryImage} />
 );
 
+interface Piece {
+  empire: string;
+  player?: string;
+  /** Darkened, because this player has finished the phase. */
+  done?: boolean;
+}
+
 /** The game prints even numbers in white and odd ones in black. */
-const blockStyle = (empire: string) => {
+const pieceStyle = (empire: string) => {
   const { ast, color } = getEmpire(empire);
-  return { background: color, color: ast % 2 === 0 ? "#fff" : "#000" };
+  return { "--color": color, "--ink": ast % 2 === 0 ? "#fff" : "#000" };
 };
 
 /** An empire's square marker from the game, with its number and name. */
-export const Marker = ({ empire }: { empire: string }) => (
-  <span class="marker" style={blockStyle(empire)}>
+export const Marker = ({ empire, player, done }: Piece) => (
+  <span class={`marker ${done ? "finished" : ""}`} style={pieceStyle(empire)}>
     <b>{markerNumber(empire)}</b>
     <span class={getEmpire(empire).name.length > 8 ? "long" : ""}>{getEmpire(empire).name}</span>
+    {player && <i>{player}</i>}
   </span>
 );
 
-/** An empire's bar from the edge of the A.S.T., with its number, name and picture. */
-export const Bar = ({ empire }: { empire: string }) => (
-  <span class="bar" style={blockStyle(empire)}>
+/** An empire's bar from the edge of the A.S.T., with its number, name, player and picture. */
+export const Bar = ({ empire, player, done }: Piece) => (
+  <span class={`bar ${done ? "finished" : ""}`} style={pieceStyle(empire)}>
     <b>{markerNumber(empire)}</b>
     <span>{getEmpire(empire).name}</span>
+    <i>{player}</i>
     <Swatch empire={empire} />
   </span>
 );

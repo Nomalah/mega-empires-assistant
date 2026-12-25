@@ -358,6 +358,7 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
       confirm: v.confirm.map((c) => c === true),
       movement: v.movement === "ordered" ? "ordered" : "together",
       autoAdvance: v.autoAdvance === true,
+      skipWithoutCities: v.skipWithoutCities === true,
     };
     rules.checkConfig(config);
     return config;

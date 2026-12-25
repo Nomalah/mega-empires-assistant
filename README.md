@@ -6,11 +6,13 @@ This is an unofficial fan project. Trading, calamities and civilization advances
 
 ## How a game runs
 
-1. On the projector computer, open `/host`, log in and choose the sets you're using. You get a game code.
+1. On the projector computer, open `/host`, log in and choose the sets you're using. The projector view opens in a second tab with the game code. Drag that tab to the projector and press **F** for full screen. If your browser blocks the tab, use **Open projector**.
 2. Players open your address on their phones and enter the code and their name. They wait in the waiting room.
 3. Once everyone is there, press **Everyone's here**. The app counts the players and puts the empires from the rulebook's setup in play. The rest of the map goes dark.
 4. Players tap a free empire on the map. The projector fills in each one with its color and its player's name.
-5. Press **Start**. Each phase ends when everyone has confirmed. The host can remind people, go on without them, or go back a phase. **Manage players** lets the host correct any number, answer for someone without a phone, or hand an empire to a different person.
+5. Press **Start**. Each phase ends when everyone has confirmed. The host can remind people, go on without them, or go back a phase. The host view also corrects any number, answers for someone without a phone, or hands an empire to a different person. Players who have finished the phase go dark on the projector.
+
+While nobody has a city, the app goes from City Construction straight to the A.S.T. You can turn that off in the setup.
 
 For some player counts there's no published setup. All the empires in your sets are then open, and the host clicks the ones to leave out on the map.
 
@@ -60,7 +62,7 @@ Notifications can arrive late or be silenced by a phone's settings. The page its
 
 ## Lost connections and new phones
 
-Phones and the projector reconnect by themselves, also after the server restarts, and nothing is lost while they're away. Someone who comes back on another phone enters the same name and taps **That's me**. The host then lets them in from the projector, and the old phone is signed out.
+Phones and the projector reconnect by themselves, also after the server restarts, and nothing is lost while they're away. Someone who comes back on another phone enters the same name and taps **That's me**. The host then lets them in from the host view, and the old phone is signed out.
 
 ## Where the rules data lives
 

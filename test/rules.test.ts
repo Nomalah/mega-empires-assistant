@@ -154,3 +154,14 @@ test("blocks split large games evenly", () => {
     assert.ok(Math.max(...used) - Math.min(...used) <= 1, `${n} players: ${used}`);
   }
 });
+
+test("phases that need cities are skipped until someone has one", () => {
+  const { g, c, find } = game({ skipWithoutCities: true });
+  g.phase = 4;
+  advance(g, c, 0);
+  assert.equal(PHASES[g.phase]!.name, "A.S.T.");
+  g.phase = 4;
+  find("saba").cities = 1;
+  advance(g, c, 0);
+  assert.equal(PHASES[g.phase]!.name, "Trade Cards");
+});

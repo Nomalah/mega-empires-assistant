@@ -1,6 +1,7 @@
 import "@fontsource/alegreya-sans-sc/800.css";
-import "@fontsource/barlow-condensed/500.css";
-import "@fontsource/barlow-condensed/700.css";
+import "@fontsource/alegreya-sans/500.css";
+import "@fontsource/alegreya-sans/800.css";
+import "@fontsource/cinzel/600.css";
 import "./styles.css";
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";

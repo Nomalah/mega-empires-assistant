@@ -3,7 +3,7 @@ import { empiresIn, ERAS, MAX_CITIES, MAX_TOKENS, PHASES, SETS } from "../../sha
 import { empireName, eraAt, lastSpace, mustGoBack, nextRequirement, waitingFor, type Player, type PublicGame } from "../../shared/game.ts";
 import { call, getHostToken, useAction, useGame } from "./api.ts";
 import { setupFor } from "../../shared/setups.ts";
-import { link } from "./env.ts";
+import { link, PROJECTOR_TAB } from "./env.ts";
 import { EmpireMap } from "./EmpireMap.tsx";
 import { Bar, GameStatus, Problem } from "./ui.tsx";
 
@@ -16,7 +16,7 @@ export function useHost(code: string) {
   return { isHost: !!token, busy, error, act };
 }
 
-/** The buttons that move a game along. Shared by the projector and the host's own screen. */
+/** The buttons that move a game along. */
 export function HostButtons({ game, busy, act }: { game: PublicGame; busy: boolean; act: HostAct }) {
   const picked = game.people.filter((p) => p.empire).length;
   const waiting = waitingFor(game, game.config).length;
@@ -24,7 +24,7 @@ export function HostButtons({ game, busy, act }: { game: PublicGame; busy: boole
   if (game.status === "lobby")
     return (
       <button class="primary" disabled={busy || game.people.length === 0} onClick={() => void act({ type: "openPicking" })}>
-        Everyone's here ({game.people.length}): choose empires
+        Everyone's here
       </button>
     );
   if (game.status === "picking")
@@ -51,14 +51,8 @@ export function SetupNote({ game, busy, act }: { game: PublicGame; busy: boolean
   return (
     <div class="setup-note">
       <p>
-        {empires.length} empires in play for {count} {count === 1 ? "person" : "people"}.{" "}
-        {matches && setup.official
-          ? "This is the rulebook's setup."
-          : setup.official
-            ? "The rulebook uses other empires."
-            : empires.length > count
-              ? `There's no published setup for this number, so click ${empires.length - count} on the map to take out of play.`
-              : "There's no published setup for this number."}
+        {empires.length} empires for {count} {count === 1 ? "player" : "players"}.{" "}
+        {empires.length > count ? `Click ${empires.length - count} on the map to take out of play.` : "Click an empire to take it out of play or bring it back."}
       </p>
       {!matches && setup.official && <button disabled={busy} onClick={() => void act({ type: "applySetup" })}>Use the rulebook's setup</button>}
     </div>
@@ -96,116 +90,117 @@ export function RejoinRequests({ game, busy, act }: { game: PublicGame; busy: bo
 export function HostPanel({ code }: { code: string }) {
   const { game, online, missing } = useGame(code);
   const { isHost, busy, error, act } = useHost(code);
-  const [name, setName] = useState("");
-  const [ending, setEnding] = useState(false);
   if (!isHost)
     return <main class="page"><h1>Log in as the host</h1><a class="button" href={link("/host")}>Log in</a></main>;
   if (missing || !game) return <GameStatus missing={missing} online={online} />;
-  const open = game.status === "lobby" ? [] : game.status === "picking" ? game.config.empires : game.players.map((p) => p.empire);
+  const waiting = game.status === "playing" ? waitingFor(game, game.config) : [];
+  const names = new Map(game.people.map((p) => [p.empire, p.name]));
 
   return (
-    <main class="page wide">
+    <main class="host">
+      <header>
+        <p class="code">{code}</p>
+        <div>
+          <h1>{game.status === "playing" ? `Turn ${game.turn}: ${PHASES[game.phase]!.name}` : game.status === "lobby" ? "Waiting room" : game.status === "picking" ? "Empire selection" : "Game over"}</h1>
+          {waiting.length > 0 && waiting.length < game.players.length && (
+            <p>Waiting for {waiting.map((p) => names.get(p.empire) ?? empireName(p.empire)).join(", ")}</p>
+          )}
+        </div>
+        <div class="row">
+          <a class="button" href={link(`/display/${code}`)} target={PROJECTOR_TAB}>Open projector</a>
+          <HostButtons game={game} busy={busy} act={act} />
+        </div>
+      </header>
       {!online && <p class="offline" role="status">Connection lost. Trying again…</p>}
-      <h1>Game {code}</h1>
-      <p>{game.status === "playing" ? `Turn ${game.turn}, ${PHASES[game.phase]!.name}` : game.status === "lobby" ? "Waiting room" : game.status === "picking" ? "Choosing empires" : "Finished"}</p>
-      <div class="row"><HostButtons game={game} busy={busy} act={act} /><a class="button" href={link(`/display/${code}`)}>Projector view</a></div>
       <Problem>{error}</Problem>
       <RejoinRequests game={game} busy={busy} act={act} />
-
-      {(game.status === "lobby" || game.status === "picking") && (
-        <section class="stack">
-          <h2>Sets</h2>
-          <div class="row">
-            {SETS.map((s) => {
-              const { sets } = game.config;
-              const next = sets.includes(s.id) ? sets.filter((x) => x !== s.id) : [...sets, s.id];
-              return (
-                <label class="check" key={s.id}>
-                  <input type="checkbox" checked={sets.includes(s.id)} disabled={busy || empiresIn(next).length === 0} onChange={() => void act({ type: "setSets", sets: next })} />
-                  {s.name}
-                </label>
-              );
-            })}
-          </div>
-          {game.status === "picking" && (
-            <>
-              <h2>Empires in play</h2>
-              <SetupNote game={game} busy={busy} act={act} />
-              <HostMap game={game} busy={busy} act={act} />
-              <div class="columns">
-                {empiresIn(game.config.sets).map(({ id, name }) => (
-                  <label class="check" key={id}>
-                    <input
-                      type="checkbox"
-                      checked={game.config.empires.includes(id)}
-                      disabled={busy || game.people.some((p) => p.empire === id)}
-                      onChange={(e) => void act({ type: "setInPlay", empire: id, on: e.currentTarget.checked })}
-                    />
-                    <Bar empire={id} />
-                  </label>
-                ))}
-              </div>
-            </>
-          )}
-        </section>
-      )}
-
-      {game.players.length > 0 && (
+      <div class="host-body">
         <section>
-          <h2>Empires</h2>
-          <div class="scroll">
-            <table>
-              <thead><tr><th>Empire</th><th>Population</th><th>Cities</th><th>A.S.T. space</th><th>Military</th><th>This phase</th></tr></thead>
-              <tbody>{game.players.map((p) => <EmpireRow key={p.empire} game={game} p={p} busy={busy} act={act} />)}</tbody>
-            </table>
-          </div>
-        </section>
-      )}
-
-      <section>
-        <h2>People ({game.people.length})</h2>
-        <ul class="list">
-          {game.people.map((person) => (
-            <li key={person.id}>
-              <span>
-                {person.name}
-                {!__TRIAL__ && <small>{person.online ? "App open" : person.push ? "App closed, gets notifications" : "App closed, no notifications"}</small>}
-              </span>
-              {game.status !== "lobby" && <select
-                aria-label={`Empire for ${person.name}`}
-                value={person.empire ?? ""}
-                disabled={busy}
-                onChange={(e) => void act({ type: "assign", person: person.id, empire: e.currentTarget.value || null })}
-              >
-                <option value="">No empire</option>
-                {open.map((id) => (
-                  <option key={id} value={id} disabled={game.people.some((o) => o !== person && o.empire === id)}>{empireName(id)}</option>
-                ))}
-              </select>}
-              <button disabled={busy} onClick={() => void act({ type: "remove", person: person.id })}>Remove</button>
-            </li>
-          ))}
-        </ul>
-        <form class="row" onSubmit={(e) => { e.preventDefault(); void act({ type: "addPerson", name }).then((ok) => ok && setName("")); }}>
-          <input aria-label="Name" placeholder="Someone without a phone" value={name} maxLength={24} onInput={(e) => setName(e.currentTarget.value)} />
-          <button disabled={busy || !name.trim()}>Add</button>
-        </form>
-      </section>
-
-      {game.status === "playing" && (
-        <section class="row">
-          {ending ? (
-            <><button class="primary" disabled={busy} onClick={() => void act({ type: "finish" })}>Yes, end the game</button><button onClick={() => setEnding(false)}>Keep playing</button></>
+          {game.players.length > 0 ? (
+            <div class="scroll">
+              <table>
+                <thead><tr><th>Empire</th><th>Population</th><th>Cities</th><th>A.S.T. space</th><th>Military</th><th>This phase</th></tr></thead>
+                <tbody>{game.players.map((p) => <EmpireRow key={p.empire} game={game} p={p} player={names.get(p.empire)} busy={busy} act={act} />)}</tbody>
+              </table>
+            </div>
           ) : (
-            <button onClick={() => setEnding(true)}>End the game</button>
+            <Sets game={game} busy={busy} act={act} />
           )}
         </section>
-      )}
+        <People game={game} busy={busy} act={act} />
+      </div>
     </main>
   );
 }
 
-function EmpireRow({ game, p, busy, act }: { game: PublicGame; p: Player; busy: boolean; act: HostAct }) {
+function Sets({ game, busy, act }: { game: PublicGame; busy: boolean; act: HostAct }) {
+  const { sets } = game.config;
+  return (
+    <div class="stack">
+      <div class="row">
+        {SETS.map((s) => {
+          const next = sets.includes(s.id) ? sets.filter((x) => x !== s.id) : [...sets, s.id];
+          return (
+            <label class="check" key={s.id}>
+              <input type="checkbox" checked={sets.includes(s.id)} disabled={busy || empiresIn(next).length === 0} onChange={() => void act({ type: "setSets", sets: next })} />
+              {s.name}
+            </label>
+          );
+        })}
+      </div>
+      {game.status === "picking" && <SetupNote game={game} busy={busy} act={act} />}
+      {game.status === "picking" && <HostMap game={game} busy={busy} act={act} />}
+    </div>
+  );
+}
+
+function People({ game, busy, act }: { game: PublicGame; busy: boolean; act: HostAct }) {
+  const [name, setName] = useState("");
+  const [ending, setEnding] = useState(false);
+  const open = game.status === "picking" ? game.config.empires : game.players.map((p) => p.empire);
+  return (
+    <aside>
+      <h2>Players ({game.people.length})</h2>
+      <ul class="list">
+        {game.people.map((person) => (
+          <li key={person.id}>
+            <span>
+              {person.name}
+              {!__TRIAL__ && !person.online && <small>{person.push ? "Away, gets notifications" : "Away"}</small>}
+            </span>
+            {game.status !== "lobby" && <select
+              aria-label={`Empire for ${person.name}`}
+              value={person.empire ?? ""}
+              disabled={busy}
+              onChange={(e) => void act({ type: "assign", person: person.id, empire: e.currentTarget.value || null })}
+            >
+              <option value="">No empire</option>
+              {open.map((id) => (
+                <option key={id} value={id} disabled={game.people.some((o) => o !== person && o.empire === id)}>{empireName(id)}</option>
+              ))}
+            </select>}
+            <button aria-label={`Remove ${person.name}`} disabled={busy} onClick={() => void act({ type: "remove", person: person.id })}>Remove</button>
+          </li>
+        ))}
+      </ul>
+      <form class="row" onSubmit={(e) => { e.preventDefault(); void act({ type: "addPerson", name }).then((ok) => ok && setName("")); }}>
+        <input aria-label="Name" placeholder="Player without a phone" value={name} maxLength={24} onInput={(e) => setName(e.currentTarget.value)} />
+        <button disabled={busy || !name.trim()}>Add</button>
+      </form>
+      {game.status === "playing" && (
+        <div class="row end">
+          {ending ? (
+            <><button class="primary" disabled={busy} onClick={() => void act({ type: "finish" })}>End the game now</button><button onClick={() => setEnding(false)}>Keep playing</button></>
+          ) : (
+            <button class="link" onClick={() => setEnding(true)}>End the game</button>
+          )}
+        </div>
+      )}
+    </aside>
+  );
+}
+
+function EmpireRow({ game, p, player, busy, act }: { game: PublicGame; p: Player; player?: string; busy: boolean; act: HostAct }) {
   const { config } = game;
   const input = PHASES[game.phase]!.input;
   const name = empireName(p.empire);
@@ -223,13 +218,13 @@ function EmpireRow({ game, p, busy, act }: { game: PublicGame; p: Player; busy: 
   );
   return (
     <tr>
-      <th><Bar empire={p.empire} /></th>
+      <th><Bar empire={p.empire} player={player} done={p.confirmed} /></th>
       <td>{number("census", MAX_TOKENS)}</td>
       <td>{number("cities", MAX_CITIES)}</td>
       <td>{number("ast", lastSpace(p.empire, config), 1)} <small>{ERAS[eraAt(p.empire, p.ast, config)]!.short}</small></td>
       <td><input type="checkbox" aria-label={`${name} holds Military`} checked={p.military} onChange={(e) => void act({ type: "edit", empire: p.empire, patch: { military: e.currentTarget.checked } })} /></td>
       <td class="row">
-        {p.confirmed ? "Done" : !waiting ? "" : input === "ast" ? (
+        {p.confirmed || !waiting ? "" : input === "ast" ? (
           mustGoBack(p, config) ? <button disabled={busy} onClick={() => confirm({ choice: "back" })}>Back</button> : (
             <>
               <button disabled={busy || p.cities < nextRequirement(p, config).cities} onClick={() => confirm({ choice: "advance" })}>Forward</button>
@@ -237,7 +232,7 @@ function EmpireRow({ game, p, busy, act }: { game: PublicGame; p: Player; busy: 
             </>
           )
         ) : (
-          <button disabled={busy} onClick={() => confirm(input === "census" ? { value: p.census ?? 0 } : input === "cities" ? { value: p.cities } : {})}>Confirm for them</button>
+          <button disabled={busy} onClick={() => confirm(input === "census" ? { value: p.census ?? 0 } : input === "cities" ? { value: p.cities } : {})}>Confirm</button>
         )}
       </td>
     </tr>

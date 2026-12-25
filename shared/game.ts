@@ -10,6 +10,8 @@ export interface Config {
   /** "ordered" makes players move one at a time, in census order. */
   movement: "together" | "ordered";
   autoAdvance: boolean;
+  /** Goes from City Construction straight to the A.S.T. while nobody has a city. */
+  skipWithoutCities?: boolean;
 }
 
 export type AstChoice = "advance" | "stay" | "back";
@@ -169,6 +171,12 @@ export function confirm(g: GameState, config: Config, empire: string, answer: { 
   p.confirmed = true;
 }
 
+/** Trade Cards up to Civilization Advances do nothing while nobody has a city. */
+const FIRST_CITY_PHASE = PHASES.findIndex((p) => p.name === "Trade Cards");
+const LAST_PHASE = PHASES.length - 1;
+export const isSkipped = (g: GameState, config: Config, phase: number) =>
+  !!config.skipWithoutCities && phase >= FIRST_CITY_PHASE && phase < LAST_PHASE && g.players.every((p) => p.cities === 0);
+
 export function advance(g: GameState, config: Config, now: number): void {
   if (g.status !== "playing") throw new RuleError("The game isn't running.");
   if (PHASES[g.phase]!.input === "ast") {
@@ -177,7 +185,7 @@ export function advance(g: GameState, config: Config, now: number): void {
       if (p.choice === "back") p.ast -= 1;
     }
   }
-  g.phase += 1;
+  g.phase = isSkipped(g, config, g.phase + 1) ? LAST_PHASE : g.phase + 1;
   if (g.phase === PHASES.length) {
     g.phase = 0;
     g.turn += 1;

@@ -11,3 +11,6 @@ export const asset = (path: string) => import.meta.env.BASE_URL + path;
 // GitHub Pages only serves real files, so the trial keeps its address behind a #.
 export const link = (path: string) => (__TRIAL__ ? `#${path}` : path);
 export const currentPath = () => (__TRIAL__ ? location.hash.slice(1) : location.pathname);
+
+export const PROJECTOR_TAB = "mega-empires-projector";
+export const isPhone = () => matchMedia("(max-width: 900px)").matches;

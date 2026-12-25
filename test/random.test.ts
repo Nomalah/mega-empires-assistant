@@ -77,6 +77,7 @@ async function play(seed: number): Promise<string> {
     confirm: PHASES.map((p) => !!p.input || chance(0.6)),
     movement: pick(["together", "ordered"]),
     autoAdvance: chance(0.7),
+    skipWithoutCities: chance(0.5),
   };
   const { code, hostToken } = await ok("/host/games", { password: "secret", config });
   const host = async (body: object) => {
@@ -155,7 +156,7 @@ async function play(seed: number): Promise<string> {
     if (chance(0.02) && g.canGoBack) {
       const before = here.turn * PHASES.length + here.phase;
       g = await host({ type: "back" });
-      assert.equal(g.turn * PHASES.length + g.phase, before - 1);
+      assert.ok(g.turn * PHASES.length + g.phase < before);
       continue;
     }
 

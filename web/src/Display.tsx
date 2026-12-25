@@ -1,64 +1,51 @@
 import qrcode from "qrcode-generator";
+import { Fragment } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { ERAS, getEmpire, MAX_CITIES, PHASES, trackOf } from "../../shared/data.ts";
-import { empireName, endNotice, eraAt, movementOrder, waitingFor, type PublicGame } from "../../shared/game.ts";
-import { blocksOf } from "../../shared/setups.ts";
+import { empireName, endNotice, eraAt, isSkipped, movementOrder, waitingFor, type Player, type PublicGame } from "../../shared/game.ts";
+import { blocksOf, type Block } from "../../shared/setups.ts";
 import { useGame, useWakeLock } from "./api.ts";
 import { asset, FRAMED, link } from "./env.ts";
-import { mapBox } from "./EmpireMap.tsx";
-import { HostButtons, HostMap, RejoinRequests, SetupNote, useHost, type HostAct } from "./HostPanel.tsx";
+import { EmpireMap, mapBox } from "./EmpireMap.tsx";
 import { SmallProjector } from "./Trial.tsx";
-import { Bar, BlockSymbol, GameStatus, Marker, Problem } from "./ui.tsx";
+import { Bar, BlockSymbol, GameStatus, Marker } from "./ui.tsx";
 
 export function Display({ code }: { code: string }) {
   const { game, online, missing } = useGame(code);
-  const { isHost: hasToken, busy, error, act } = useHost(code);
-  const isHost = hasToken && !FRAMED;
-  const small = useSmallScreen();
+  const small = useMedia("(max-width: 900px), (max-height: 500px)");
   useWakeLock();
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => e.key === "f" && !e.metaKey && !e.ctrlKey && toggleFullScreen();
+    window.addEventListener("keydown", press);
+    return () => window.removeEventListener("keydown", press);
+  }, []);
   if (missing || !game) return <GameStatus missing={missing} online={online} />;
-  if (__TRIAL__ && small && !FRAMED)
-    return (
-      <SmallProjector code={code}>
-        <Problem>{error}</Problem>
-        {isHost && <RejoinRequests game={game} busy={busy} act={act} />}
-        {isHost && <HostButtons game={game} busy={busy} act={act} />}
-      </SmallProjector>
-    );
+  if (__TRIAL__ && small && !FRAMED) return <SmallProjector code={code} />;
   return (
     <div class="display">
-      {game.status === "lobby" || game.status === "picking" ? <Lobby game={game} host={isHost ? { busy, act } : undefined} /> : <Board game={game} />}
-      {(isHost || !online) && (
-        <footer>
-          {!online && <span class="offline" role="status">Connection lost. Trying again…</span>}
-          <Problem>{error}</Problem>
-          {isHost && <RejoinRequests game={game} busy={busy} act={act} />}
-          {isHost && (
-            <>
-              <a class="button" href={link(`/host/${code}`)}>Manage players</a>
-              <button onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())}>Full screen</button>
-              <HostButtons game={game} busy={busy} act={act} />
-            </>
-          )}
-        </footer>
-      )}
+      <div class="screen">
+        {game.status === "lobby" || game.status === "picking" ? <Lobby game={game} /> : <Board game={game} />}
+      </div>
+      {!online && <p class="offline" role="status">Connection lost. Trying again…</p>}
+      {!FRAMED && <footer><button onClick={toggleFullScreen}>Full screen (F)</button></footer>}
     </div>
   );
 }
 
-function useSmallScreen() {
-  const query = "(max-width: 900px), (max-height: 500px)";
-  const [small, setSmall] = useState(() => matchMedia(query).matches);
+const toggleFullScreen = () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
+
+function useMedia(query: string) {
+  const [matches, setMatches] = useState(() => matchMedia(query).matches);
   useEffect(() => {
     const list = matchMedia(query);
-    const follow = () => setSmall(list.matches);
+    const follow = () => setMatches(list.matches);
     list.addEventListener("change", follow);
     return () => list.removeEventListener("change", follow);
   }, []);
-  return small;
+  return matches;
 }
 
-function Lobby({ game, host }: { game: PublicGame; host?: { busy: boolean; act: HostAct } }) {
+function Lobby({ game }: { game: PublicGame }) {
   const address = `${location.origin}/play/${game.code}`;
   const qr = useMemo(() => {
     const q = qrcode(0, "M");
@@ -70,11 +57,10 @@ function Lobby({ game, host }: { game: PublicGame; host?: { busy: boolean; act: 
     <section class="join">
       <p>Trial game</p>
       <p class="code">{game.code}</p>
-      <p class="quiet">With the server, phones join here with a code or QR.</p>
     </section>
   ) : (
     <section class="join">
-      <p>Go to <strong>{location.host}</strong> and enter</p>
+      <p><strong>{location.host}</strong></p>
       <p class="code">{game.code}</p>
       <img src={qr} alt={`QR code for ${address}`} />
     </section>
@@ -88,7 +74,7 @@ function Lobby({ game, host }: { game: PublicGame; host?: { busy: boolean; act: 
         </div>
         <section>
           <h1>Waiting room</h1>
-          <p>{game.people.length === 0 ? "Nobody has joined yet." : `${game.people.length} here. You'll pick empires once everyone has joined.`}</p>
+          <p>{game.people.length} here</p>
           <ul class="joined">{game.people.map((p) => <li key={p.id}>{p.name}</li>)}</ul>
         </section>
       </div>
@@ -103,117 +89,157 @@ function Lobby({ game, host }: { game: PublicGame; host?: { busy: boolean; act: 
         {code}
         <section>
           <h1>Pick your empire</h1>
-          {host && <SetupNote game={game} {...host} />}
-          <p><strong>{choosing.length === 0 ? "Everyone has picked" : `Still choosing (${choosing.length})`}</strong></p>
+          <p>{choosing.length === 0 ? "Everyone has picked." : "Still choosing:"}</p>
           <ul class="names">{choosing.map((p) => <li key={p.id}>{p.name}</li>)}</ul>
         </section>
       </div>
-      <HostMap game={game} busy={host?.busy ?? false} act={host?.act} />
+      <EmpireMap game={game} highlight="taken" />
     </div>
   );
 }
 
+/** Laid out like the boards of the game: A.S.T. on the left, City Count over Census, and the Sequence of Play on the right. */
 function Board({ game }: { game: PublicGame }) {
   const { config, players } = game;
   const waiting = waitingFor(game, config);
-  const { starts, last } = trackOf("", config.expert);
-  const spaces = Array.from({ length: last }, (_, i) => i + 1);
-  const order = movementOrder(players);
-  const topCities = Math.max(5, ...players.map((p) => p.cities));
-  const cityRows = Array.from({ length: Math.min(topCities, MAX_CITIES) + 1 }, (_, i) => i).reverse();
+  const names = new Map(game.people.map((p) => [p.empire, p.name]));
+  const nameOf = (p: Player) => names.get(p.empire) ?? empireName(p.empire);
   const phase = PHASES[game.phase]!;
   const notice = endNotice(game, config);
-  // Large games count cities, and deal trade cards, separately for each block.
-  const blockOf = blocksOf(players.map((p) => p.empire));
-  const blocks = (["West", "East", "Far East"] as const).filter((b) => [...blockOf.values()].includes(b));
-  // Markers shrink when many empires have the same number of cities, so the list always fits.
-  const perRow = blocks.length === 3 ? 2 : blocks.length === 2 ? 3 : 6;
-  const markerRows = cityRows.reduce((sum, n) => {
-    const same = players.filter((p) => p.cities === n);
-    const most = Math.max(...(blocks.length > 0 ? blocks : [undefined]).map((b) => same.filter((p) => blockOf.get(p.empire) === b).length));
-    return sum + Math.max(1, Math.ceil(most / perRow));
-  }, 0);
-
   return (
-    <div class={`board ${players.length > 14 ? "crowded" : ""}`} style={{ "--rows": players.length, "--marker-rows": markerRows, "--per-row": perRow }}>
-      <header>
-        <div class="turn">Turn <b>{game.turn}</b></div>
+    <div class="board" style={{ "--players": players.length }}>
+      <Succession game={game} names={names} />
+      <CityCount game={game} names={names} />
+      <Census game={game} names={names} />
+      <section class="sequence">
         <div class="now">
-          <h1>{game.status === "finished" ? "Game over" : phase.name}</h1>
+          <p class="turn">Turn {game.turn}<Clock since={game.phaseStartedAt} /></p>
           <p>
-            {game.status === "finished" ? "Count your victory points."
-              : !config.confirm[game.phase] ? phase.todo
-              : waiting.length === 0 ? "Everyone has confirmed."
-              : waiting.length <= 6 ? `Waiting for ${waiting.map((p) => empireName(p.empire)).join(", ")}`
-              : `${players.length - waiting.length} of ${players.length} have confirmed`}
+            {game.status === "finished" ? "The game is over. Count your victory points."
+              : !config.confirm[game.phase] || waiting.length === 0 || waiting.length === players.length ? phase.todo
+              : `Waiting for ${waiting.length <= 5 ? waiting.map(nameOf).join(", ") : `${waiting.length} players`}`}
           </p>
+          {notice && <p class="final">{notice}</p>}
         </div>
-        <ol class="phases" aria-label="Phases">
-          {PHASES.map((p, i) => <li key={p.name} class={i === game.phase ? "current" : i < game.phase ? "past" : ""} aria-current={i === game.phase ? "step" : undefined}>{i + 1}</li>)}
-        </ol>
-        <Clock since={game.phaseStartedAt} />
-      </header>
-      {notice && <p class="final">{notice}</p>}
-
-      <section class="ast">
-        <h2>A.S.T.</h2>
-        <div class="grid" style={{ "--spaces": last }}>
-          <div class="grid-row eras">
-            <span />
-            {ERAS.map((era, i) => {
-              const from = starts[i]!;
-              const to = starts[i + 1] ?? last + 1;
-              return <span key={era.name} class={`era era-${i}`} style={{ gridColumn: `span ${to - from}` }} title={era.name}>{era.short}</span>;
-            })}
-          </div>
-          {players.map((p) => (
-            <div class="grid-row" key={p.empire}>
-              <span class={`name ${waiting.includes(p) ? "late" : ""}`}>
-                <Bar empire={p.empire} />
-                <i>{p.confirmed ? "✓" : ""}</i>
-              </span>
-              {spaces.map((s) => (
-                <span key={s} class={`cell era-${eraAt(p.empire, s, config)}`}>
-                  {s === p.ast && <Marker empire={p.empire} />}
-                </span>
-              ))}
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section class="census">
-        <h2>Census <small>movement order</small></h2>
+        <h2>Sequence of Play</h2>
         <ol>
-          {order.map((p) => (
-            <li key={p.empire}>
-              <Bar empire={p.empire} />
-              {p.military && <small>Military</small>}
-              <b>{p.census ?? "–"}</b>
-            </li>
+          {PHASES.map((p, i) => (
+            <li key={p.name} style={{ gridRow: i + 1 }} aria-current={i === game.phase ? "step" : undefined}><b>{i + 1}</b>{p.name}</li>
           ))}
+          {PHASES.some((_, i) => isSkipped(game, config, i)) && <li class="inactive">Not yet active</li>}
         </ol>
-      </section>
-
-      <section class="cities">
-        <h2>Cities</h2>
-        <dl class={blocks.length > 0 ? "blocks" : ""}>
-          {blocks.length > 0 && <div class="block-names"><dt />{blocks.map((b) => <dd key={b}><BlockSymbol block={b} />{b}</dd>)}</div>}
-          {cityRows.map((n) => (
-            <div key={n}>
-              <dt>{n}</dt>
-              {(blocks.length > 0 ? blocks : [undefined]).map((block) => (
-                <dd key={block ?? "all"}>
-                  {players.filter((p) => p.cities === n && blockOf.get(p.empire) === block).map((p) => (
-                    <Marker key={p.empire} empire={p.empire} />
-                  ))}
-                </dd>
-              ))}
-            </div>
-          ))}
-        </dl>
       </section>
     </div>
+  );
+}
+
+interface PanelProps {
+  game: PublicGame;
+  names: Map<string | null, string>;
+}
+
+/** Where each age's note starts and how wide it is, in spaces after Start. Notes alternate between two heights. */
+const NOTES = [[0.9, 4.2], [4.4, 4.1], [7.4, 4.2], [8.7, 3.9], [12.3, 3.6], [12.8, 3.1]] as const;
+
+function Succession({ game, names }: PanelProps) {
+  const { config, players } = game;
+  const { starts, last } = trackOf("", config.expert);
+  const spaces = Array.from({ length: last }, (_, i) => i + 1);
+  // The track shows the current turn even when the game outlasts it.
+  const firstTurn = Math.max(1, game.turn - last + 1);
+  return (
+    <section class="ast" style={{ "--spaces": last }}>
+      <h2>Archaeological Succession Timeline</h2>
+      <div class="ages">
+        {ERAS.map((era, i) => {
+          const need = config.expert ? era.expert : era.basic;
+          const from = Math.max(2, starts[i]!);
+          const to = starts[i + 1] ?? last + 1;
+          return (
+            <div key={era.name} class={`age age-${i}`} style={{ "--left": NOTES[i]![0], "--width": NOTES[i]![1], "--middle": (from + to) / 2 - 1 }}>
+              <h3>{era.name}</h3>
+              <p>{need.cities === 0 ? "No requirements" : `${need.cities} cities`}{need.also && <small>{need.also.replace("{cheap} ", "")}</small>}</p>
+            </div>
+          );
+        })}
+      </div>
+      {players.map((p) => (
+        <div class="track" key={p.empire}>
+          <Bar empire={p.empire} player={names.get(p.empire)} done={p.confirmed} />
+          {spaces.map((s) => (
+            <span
+              key={s}
+              class={`space ${eraAt(p.empire, s, config) % 2 === 0 && s > 1 ? "shaded" : ""} ${s === 1 ? "start" : ""}`}
+              style={s === last ? { background: getEmpire(p.empire).color } : undefined}
+            >
+              {s === p.ast && <Marker empire={p.empire} done={p.confirmed} />}
+            </span>
+          ))}
+        </div>
+      ))}
+      <div class="track points"><span>Victory points</span>{spaces.map((s) => <b key={s}>{s > 1 && (s - 1) * 5}</b>)}</div>
+      <div class="track turns">
+        <span>Turn</span>
+        {spaces.map((s) => {
+          const turn = firstTurn + s - 1;
+          return <b key={s} aria-current={turn === game.turn ? "step" : undefined}>{turn}</b>;
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** Width of a City Count column compared to the height of all its rows, on a 16:9 screen. */
+const COLUMN_SHAPE = 0.18;
+
+function CityCount({ game, names }: PanelProps) {
+  const { players } = game;
+  const columns = Array.from({ length: MAX_CITIES + 1 }, (_, i) => i);
+  // Large games deal trade cards separately for each block, so each block gets its own row.
+  const blockOf = blocksOf(players.map((p) => p.empire));
+  const blocks = (["West", "East", "Far East"] as const).filter((b) => [...blockOf.values()].includes(b));
+  const rows = blocks.length > 0 ? blocks : [undefined];
+  const inCell = (cities: number, block?: Block) => players.filter((p) => p.cities === cities && blockOf.get(p.empire) === block);
+  // All tiles have the size that still fits the fullest cell.
+  const most = Math.max(...columns.flatMap((n) => rows.map((b) => inCell(n, b).length)));
+  const size = (across: number) => Math.min(COLUMN_SHAPE / across, 1 / rows.length / Math.ceil(most / across));
+  const across = [1, 2, 3, 4].reduce((best, n) => (size(n) > size(best) ? n : best));
+  return (
+    <section class={`cities ${across > 1 ? "small" : ""}`} style={{ "--across": across, "--down": Math.ceil(most / across), "--rows": rows.length }}>
+      <h2>City Count</h2>
+      <div class="count">
+        <span />{columns.map((n) => <b key={n}>{n}</b>)}
+        {rows.map((block) => (
+          <Fragment key={block ?? "all"}>
+            <span>{block && <BlockSymbol block={block} />}</span>
+            {columns.map((n) => (
+              <div key={n}>
+                {inCell(n, block).map((p) => <Marker key={p.empire} empire={p.empire} player={across === 1 && most * rows.length <= 7 ? names.get(p.empire) : undefined} done={p.confirmed} />)}
+              </div>
+            ))}
+          </Fragment>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Census({ game, names }: PanelProps) {
+  const order = movementOrder(game.players);
+  const across = order.length > 20 ? 3 : 2;
+  return (
+    <section class="census" style={{ "--across": across, "--down": Math.ceil(order.length / across) }}>
+      <h2>Census</h2>
+      <ol>
+        {order.map((p) => (
+          <li key={p.empire}>
+            <b>{p.census ?? "–"}</b>
+            <Bar empire={p.empire} player={names.get(p.empire)} done={p.confirmed} />
+            {p.military && <small title="Military: moves last">Mil.</small>}
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
