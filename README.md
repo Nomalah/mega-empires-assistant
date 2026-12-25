@@ -6,10 +6,13 @@ This is an unofficial fan project. Trading, calamities and civilization advances
 
 ## How a game runs
 
-1. On the projector computer, open `/host`, log in and choose the sets and empires you're using. You get a game code.
-2. Players open your address on their phones, enter the code and their name, and pick an empire from the waiting room.
-3. Press **Start**. Empires that nobody picked are left out.
-4. Each phase ends when everyone has confirmed. The host can remind people, go on without them, or go back a phase. **Manage players** lets the host correct any number, answer for someone without a phone, or hand an empire to a different person.
+1. On the projector computer, open `/host`, log in and choose the sets you're using. You get a game code.
+2. Players open your address on their phones and enter the code and their name. They wait in the waiting room.
+3. Once everyone is there, press **Everyone's here**. The app counts the players and puts the empires from the rulebook's setup in play. The rest of the map goes dark.
+4. Players tap a free empire on the map. The projector fills in each one with its color and its player's name.
+5. Press **Start**. Each phase ends when everyone has confirmed. The host can remind people, go on without them, or go back a phase. **Manage players** lets the host correct any number, answer for someone without a phone, or hand an empire to a different person.
+
+For some player counts there's no published setup. All the empires in your sets are then open, and the host clicks the ones to leave out on the map.
 
 The host can log in on several devices at once, such as the projector and their own phone.
 
@@ -49,10 +52,19 @@ Games and notification keys are kept in the `data` volume, so restarts don't los
 
 Notifications can arrive late or be silenced by a phone's settings. The page itself also updates live while it's open.
 
+## Lost connections and new phones
+
+Phones and the projector reconnect by themselves, and nothing is lost while they're away. Someone who comes back on another phone enters the same name and taps **That's me**. The host then lets them in from the projector, and the old phone is signed out.
+
 ## Check these against your copy of the game
 
-- **Spaces per age on the A.S.T.** The defaults are placeholders. Change them in setup under **Phases and A.S.T. spaces**.
-- **Order of the Far East and Silk Road empires.** Their rulebooks weren't public when this was written, so these 12 come last. Move them in setup, or edit `shared/data.ts`.
+- **Far East rows on the expert A.S.T.** These use the usual age lengths, because no source showed them. On the basic A.S.T., one space each for Song and Srivijaya is also assumed. Both are in `trackOf` in `shared/data.ts`.
+- **Borders of Mongol, Heian and Sulawesi.** No published setup map shows them, so they're estimated in `web/src/regions.ts`. They only affect the picture.
+- **The setup for 21 players with every set.** The published map cuts off one name, taken to be Srivijaya. Setups are in `shared/setups.ts`.
+
+## Graphics
+
+All artwork is in `web/public/graphics`. To use your own, replace the files and keep their names. The outlines of the empires in `web/src/regions.ts` are drawn for a map 1920 units wide and 1141 high, so a new `map.webp` needs the same layout.
 
 ## Development
 
@@ -65,3 +77,9 @@ HOST_PASSWORD=dev PUBLIC_URL=https://localhost npm start   # http://localhost:80
 npm run dev                                                # live-reloading front end, uses the server above
 npm test
 ```
+
+The tests also play 10 games with random sets, player counts, empires, rules and mishaps, such as phones that drop out. Each one is named after its seed, so you can repeat it with `SEED=123 GAMES=1 npm test`. GitHub Actions runs 40 of them on every push, and builds and starts the Docker image.
+
+## Credits
+
+Mega Empires and its artwork, including everything in `web/public/graphics`, belong to their publisher and artists. The artwork comes from the rulebooks and [mega-empires.com](https://mega-empires.com). The A.S.T. order and empire colors were checked against [Megatracker](https://github.com/torontomegaempires/megatracker).

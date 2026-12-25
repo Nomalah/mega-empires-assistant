@@ -1,11 +1,10 @@
-import { EMPIRES, ERAS, MAX_CITIES, MAX_TOKENS, PHASES, type Era } from "./data.ts";
+import { cheapAdvances, ERAS, getEmpire, MAX_CITIES, MAX_TOKENS, PHASES, trackOf, type Era, type SetId } from "./data.ts";
 
 export interface Config {
-  /** Empires that people can pick, in A.S.T.-Ranking order. */
+  sets: SetId[];
+  /** Empires in play, which people can pick, in A.S.T.-Ranking order. */
   empires: string[];
   expert: boolean;
-  /** First space of each of the six eras. The last one is also where the game ends. */
-  eraStarts: number[];
   /** For each phase, whether every player has to confirm before the game moves on. */
   confirm: boolean[];
   /** "ordered" makes players move one at a time, in census order. */
@@ -20,14 +19,15 @@ export interface Player {
   census: number | null;
   cities: number;
   military: boolean;
-  /** Space on the A.S.T. 0 is the start arrow. */
+  /** Space on the A.S.T., from 1. */
   ast: number;
   confirmed: boolean;
   choice: AstChoice | null;
 }
 
 export interface GameState {
-  status: "lobby" | "playing" | "finished";
+  /** People gather in the lobby. The host then opens empire selection, and then starts the game. */
+  status: "lobby" | "picking" | "playing" | "finished";
   turn: number;
   phase: number;
   phaseStartedAt: number;
@@ -42,11 +42,20 @@ export interface Person {
   empire: string | null;
 }
 
+export interface PublicPerson extends Person {
+  /** Has the app open right now. */
+  online: boolean;
+  /** Can be reached by notification when the app is closed. */
+  push: boolean;
+  /** Someone on another phone says they're this person and is waiting for the host to agree. */
+  rejoining: boolean;
+}
+
 /** What every screen receives. */
 export interface PublicGame extends GameState {
   code: string;
   config: Config;
-  people: Person[];
+  people: PublicPerson[];
   canGoBack: boolean;
 }
 
@@ -56,13 +65,13 @@ export class RuleError extends Error {}
 const CENSUS_PHASE = PHASES.findIndex((p) => p.input === "census");
 export const MOVEMENT_PHASE = CENSUS_PHASE + 1;
 
-export const empireName = (id: string) => EMPIRES.find((e) => e.id === id)?.name ?? id;
+export const empireName = (id: string) => getEmpire(id).name;
 
 export const newLobby = (): GameState => ({ status: "lobby", turn: 1, phase: 0, phaseStartedAt: 0, players: [] });
 
 /** Starts with the empires that were picked. The rest are left out of the game. */
 export function start(g: GameState, config: Config, picked: Set<string>, now: number): void {
-  if (g.status !== "lobby") throw new RuleError("The game has already started.");
+  if (g.status !== "picking") throw new RuleError("Open empire selection first.");
   if (picked.size === 0) throw new RuleError("Nobody has picked an empire yet.");
   g.status = "playing";
   g.phaseStartedAt = now;
@@ -73,20 +82,14 @@ export function start(g: GameState, config: Config, picked: Set<string>, now: nu
       census: null,
       cities: 0,
       military: false,
-      ast: 0,
+      ast: 1,
       confirmed: false,
       choice: null,
     }));
 }
 
 export function checkConfig(config: Config): void {
-  const { empires } = config;
-  if (empires.length < 3 || empires.length > EMPIRES.length) throw new RuleError("Pick between 3 and 30 empires.");
-  if (new Set(empires).size !== empires.length || empires.some((id) => !EMPIRES.some((e) => e.id === id)))
-    throw new RuleError("The list of empires isn't valid.");
-  const s = config.eraStarts;
-  if (s.length !== ERAS.length || s[0] !== 1 || s.some((n, i) => !Number.isInteger(n) || n > 40 || (i > 0 && n <= s[i - 1]!)))
-    throw new RuleError("Each age has to start after the one before it.");
+  if (config.sets.length === 0 || config.empires.length === 0) throw new RuleError("Choose at least one set with empires.");
   if (config.confirm.length !== PHASES.length) throw new RuleError("The list of phases isn't valid.");
 }
 
@@ -101,18 +104,19 @@ export function movementOrder(players: Player[]): Player[] {
   );
 }
 
-export const lastSpace = (config: Config) => config.eraStarts.at(-1)!;
+export const lastSpace = (empire: string, config: Config) => trackOf(empire, config.expert).last;
 
-export const eraAt = (space: number, config: Config): number =>
-  Math.max(0, config.eraStarts.findLastIndex((start) => space >= start));
+export const eraAt = (empire: string, space: number, config: Config): number =>
+  trackOf(empire, config.expert).starts.findLastIndex((start) => space >= start);
 
 export function nextRequirement(p: Player, config: Config): { era: Era; cities: number; also?: string } {
-  const era = ERAS[eraAt(Math.min(p.ast + 1, lastSpace(config)), config)]!;
-  return { era, ...(config.expert ? era.expert : era.basic) };
+  const era = ERAS[eraAt(p.empire, p.ast + 1, config)]!;
+  const { cities, also } = config.expert ? era.expert : era.basic;
+  return { era, cities, also: also?.replace("{cheap}", String(cheapAdvances(p.empire))) };
 }
 
 /** The expert game moves a marker back when its player has no cities, except in the Stone Age. */
-export const mustGoBack = (p: Player, config: Config) => config.expert && p.cities === 0 && eraAt(p.ast, config) > 0;
+export const mustGoBack = (p: Player, config: Config) => config.expert && p.cities === 0 && eraAt(p.empire, p.ast, config) > 0;
 
 export const isOrderedMovement = (g: GameState, config: Config) =>
   g.phase === MOVEMENT_PHASE && config.movement === "ordered" && config.confirm[g.phase]!;
@@ -124,11 +128,11 @@ export function waitingFor(g: GameState, config: Config): Player[] {
   return g.players.filter((p) => !p.confirmed);
 }
 
-export const finalReached = (g: GameState, config: Config) => g.players.some((p) => p.ast >= lastSpace(config));
+export const finalReached = (g: GameState, config: Config) => g.players.some((p) => p.ast >= lastSpace(p.empire, config));
 
-function whole(value: unknown, max: number, label: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > max)
-    throw new RuleError(`${label} has to be a whole number from 0 to ${max}.`);
+function whole(value: unknown, max: number, label: string, min = 0): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max)
+    throw new RuleError(`${label} has to be a whole number from ${min} to ${max}.`);
   return value;
 }
 
@@ -146,7 +150,7 @@ export function confirm(g: GameState, config: Config, empire: string, answer: { 
     if (choice !== "advance" && choice !== "stay" && choice !== "back") throw new RuleError("Choose whether your marker moves.");
     if (choice === "advance") {
       const need = nextRequirement(p, config);
-      if (p.ast >= lastSpace(config)) throw new RuleError("Your marker is already on the last space.");
+      if (p.ast >= lastSpace(p.empire, config)) throw new RuleError("Your marker is already on the last space.");
       if (p.cities < need.cities) throw new RuleError(`You need at least ${need.cities} cities to advance. You entered ${p.cities}.`);
     }
     if (choice === "back" && !mustGoBack(p, config)) throw new RuleError("Your marker doesn't go back.");
@@ -179,7 +183,7 @@ export function edit(g: GameState, config: Config, empire: string, patch: Record
   const p = findPlayer(g, empire);
   if ("census" in patch) p.census = whole(patch.census, MAX_TOKENS, "Population");
   if ("cities" in patch) p.cities = whole(patch.cities, MAX_CITIES, "The city count");
-  if ("ast" in patch) p.ast = whole(patch.ast, lastSpace(config), "The A.S.T. space");
+  if ("ast" in patch) p.ast = whole(patch.ast, lastSpace(empire, config), "The A.S.T. space", 1);
   if ("military" in patch) p.military = patch.military === true;
 }
 

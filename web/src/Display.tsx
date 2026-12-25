@@ -1,10 +1,11 @@
 import qrcode from "qrcode-generator";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { ERAS, MAX_CITIES, PHASES } from "../../shared/data.ts";
-import { empireName, eraAt, finalReached, lastSpace, movementOrder, waitingFor, type PublicGame } from "../../shared/game.ts";
+import { ERAS, getEmpire, MAX_CITIES, PHASES, trackOf } from "../../shared/data.ts";
+import { empireName, eraAt, finalReached, movementOrder, waitingFor, type PublicGame } from "../../shared/game.ts";
 import { useGame, useWakeLock } from "./api.ts";
-import { HostButtons, useHost } from "./HostPanel.tsx";
-import { empireColor, GameStatus, Problem, Swatch } from "./ui.tsx";
+import { mapBox } from "./EmpireMap.tsx";
+import { HostButtons, HostMap, RejoinRequests, SetupNote, useHost, type HostAct } from "./HostPanel.tsx";
+import { GameStatus, Problem, Swatch } from "./ui.tsx";
 
 export function Display({ code }: { code: string }) {
   const { game, online, missing } = useGame(code);
@@ -13,11 +14,12 @@ export function Display({ code }: { code: string }) {
   if (missing || !game) return <GameStatus missing={missing} online={online} />;
   return (
     <div class="display">
-      {game.status === "lobby" ? <Lobby game={game} /> : <Board game={game} />}
+      {game.status === "lobby" || game.status === "picking" ? <Lobby game={game} host={isHost ? { busy, act } : undefined} /> : <Board game={game} />}
       {(isHost || !online) && (
         <footer>
           {!online && <span class="offline" role="status">Connection lost. Trying again…</span>}
           <Problem>{error}</Problem>
+          {isHost && <RejoinRequests game={game} busy={busy} act={act} />}
           {isHost && (
             <>
               <a class="button" href={`/host/${code}`}>Manage players</a>
@@ -31,7 +33,7 @@ export function Display({ code }: { code: string }) {
   );
 }
 
-function Lobby({ game }: { game: PublicGame }) {
+function Lobby({ game, host }: { game: PublicGame; host?: { busy: boolean; act: HostAct } }) {
   const link = `${location.origin}/play/${game.code}`;
   const qr = useMemo(() => {
     const q = qrcode(0, "M");
@@ -39,26 +41,43 @@ function Lobby({ game }: { game: PublicGame }) {
     q.make();
     return q.createDataURL(8, 16);
   }, [link]);
-  const picked = game.people.filter((p) => p.empire).length;
+  const code = (
+    <section class="join">
+      <p>Go to <strong>{location.host}</strong> and enter</p>
+      <p class="code">{game.code}</p>
+      <img src={qr} alt={`QR code for ${link}`} />
+    </section>
+  );
+  if (game.status === "lobby")
+    return (
+      <div class="lobby">
+        <div class="cover">
+          <img class="logo" src="/graphics/logo.webp" alt="Mega Empires" />
+          {code}
+        </div>
+        <section>
+          <h1>Waiting room</h1>
+          <p>{game.people.length === 0 ? "Nobody has joined yet." : `${game.people.length} here. You'll pick empires once everyone has joined.`}</p>
+          <ul class="joined">{game.people.map((p) => <li key={p.id}>{p.name}</li>)}</ul>
+        </section>
+      </div>
+    );
+
+  const choosing = game.people.filter((p) => !p.empire);
+  const { width, height } = mapBox(game.config.sets);
+  const layout = width / height > 2 ? "above" : width > 1500 ? "corner" : "beside";
   return (
-    <div class="lobby">
-      <section class="join">
-        <p>Go to <strong>{location.host}</strong> and enter</p>
-        <p class="code">{game.code}</p>
-        <img src={qr} alt={`QR code for ${link}`} />
-      </section>
-      <section>
-        <h1>Waiting room</h1>
-        <p>{game.people.length === 0 ? "Nobody has joined yet." : `${game.people.length} joined, ${picked} with an empire`}</p>
-        <ul class="joined">
-          {game.people.map((p) => (
-            <li key={p.id}>
-              {p.empire ? <Swatch empire={p.empire} /> : <span class="swatch empty" />}
-              <span>{p.name}<small>{p.empire ? empireName(p.empire) : "Choosing"}</small></span>
-            </li>
-          ))}
-        </ul>
-      </section>
+    <div class={`picking ${layout}`}>
+      <div class="picking-side">
+        {code}
+        <section>
+          <h1>Pick your empire</h1>
+          {host && <SetupNote game={game} {...host} />}
+          <p><strong>{choosing.length === 0 ? "Everyone has picked" : `Still choosing (${choosing.length})`}</strong></p>
+          <ul class="names">{choosing.map((p) => <li key={p.id}>{p.name}</li>)}</ul>
+        </section>
+      </div>
+      <HostMap game={game} busy={host?.busy ?? false} act={host?.act} />
     </div>
   );
 }
@@ -66,8 +85,8 @@ function Lobby({ game }: { game: PublicGame }) {
 function Board({ game }: { game: PublicGame }) {
   const { config, players } = game;
   const waiting = waitingFor(game, config);
-  const last = lastSpace(config);
-  const spaces = Array.from({ length: last + 1 }, (_, i) => i);
+  const { starts, last } = trackOf("", config.expert);
+  const spaces = Array.from({ length: last }, (_, i) => i + 1);
   const order = movementOrder(players);
   const topCities = Math.max(5, ...players.map((p) => p.cities));
   const cityRows = Array.from({ length: Math.min(topCities, MAX_CITIES) + 1 }, (_, i) => i).reverse();
@@ -99,10 +118,9 @@ function Board({ game }: { game: PublicGame }) {
         <div class="grid" style={{ "--spaces": last }}>
           <div class="grid-row eras">
             <span />
-            <span />
             {ERAS.map((era, i) => {
-              const from = config.eraStarts[i]!;
-              const to = config.eraStarts[i + 1] ?? last + 1;
+              const from = starts[i]!;
+              const to = starts[i + 1] ?? last + 1;
               return <span key={era.name} class={`era era-${i}`} style={{ gridColumn: `span ${to - from}` }} title={era.name}>{era.short}</span>;
             })}
           </div>
@@ -114,8 +132,8 @@ function Board({ game }: { game: PublicGame }) {
                 <i>{p.confirmed ? "✓" : ""}</i>
               </span>
               {spaces.map((s) => (
-                <span key={s} class={`cell ${s ? `era-${eraAt(s, config)}` : "start"}`}>
-                  {s === p.ast && <b style={{ background: empireColor(p.empire) }} />}
+                <span key={s} class={`cell era-${eraAt(p.empire, s, config)}`}>
+                  {s === p.ast && <b style={{ background: getEmpire(p.empire).color }} />}
                 </span>
               ))}
             </div>

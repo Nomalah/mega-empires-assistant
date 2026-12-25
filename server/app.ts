@@ -3,9 +3,10 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
-import { PHASES } from "../shared/data.ts";
+import { empiresIn, PHASES, SETS } from "../shared/data.ts";
 import * as rules from "../shared/game.ts";
 import { RuleError, type Config, type PublicGame } from "../shared/game.ts";
+import { setupFor } from "../shared/setups.ts";
 import { parseSubscription, type Pusher } from "./push.ts";
 import { Store, type Member, type StoredGame } from "./store.ts";
 
@@ -35,6 +36,7 @@ const TYPES: Record<string, string> = {
   ".css": "text/css",
   ".png": "image/png",
   ".svg": "image/svg+xml",
+  ".webp": "image/webp",
   ".woff": "font/woff",
   ".woff2": "font/woff2",
   ".webmanifest": "application/manifest+json",
@@ -50,7 +52,8 @@ const clientAddress = (req: IncomingMessage) =>
 
 export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): Server {
   const store = new Store(dataDir);
-  const sockets = new Map<string, Set<WebSocket>>();
+  /** Open connections by game, each with the member it belongs to once it has said so. */
+  const sockets = new Map<string, Map<WebSocket, Member | null>>();
   /** Recent wrong passwords by address, to slow down guessing. */
   const failures = new Map<string, { count: number; until: number }>();
 
@@ -58,14 +61,35 @@ export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): S
     ...game.state,
     code: game.code,
     config: game.config,
-    people: game.members.map(({ id, name, empire }) => ({ id, name, empire })),
+    people: game.members.map((m) => ({
+      id: m.id,
+      name: m.name,
+      empire: m.empire,
+      online: [...(sockets.get(game.code)?.values() ?? [])].includes(m),
+      push: m.subscriptions.length > 0,
+      rejoining: m.rejoinToken !== undefined,
+    })),
     canGoBack: game.history.length > 0,
   });
 
+  function broadcast(game: StoredGame): void {
+    const message = JSON.stringify(view(game));
+    for (const socket of sockets.get(game.code)?.keys() ?? []) socket.send(message);
+  }
+
   function commit(game: StoredGame): void {
     store.save(game);
-    const message = JSON.stringify(view(game));
-    for (const socket of sockets.get(game.code) ?? []) socket.send(message);
+    broadcast(game);
+  }
+
+  /** Tells a person's phones that they no longer hold a place in the game. */
+  function signOut(game: StoredGame, member: Member): void {
+    const group = sockets.get(game.code);
+    for (const [socket, owner] of group ?? []) {
+      if (owner !== member) continue;
+      group!.set(socket, null);
+      socket.send(JSON.stringify({ signedOut: true }));
+    }
   }
 
   function getGame(code: unknown): StoredGame {
@@ -77,16 +101,18 @@ export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): S
   // --- Notifications ---
 
   function notify(game: StoredGame, empires: string[], title: string, body: (empire: string) => string): void {
-    for (const member of game.members) {
-      if (!member.empire || !empires.includes(member.empire)) continue;
-      const message = { title, body: body(member.empire), url: `/play/${game.code}` };
-      for (const subscription of member.subscriptions) {
-        void pusher.send(subscription, message).then((alive) => {
-          if (alive) return;
-          member.subscriptions = member.subscriptions.filter((s) => s !== subscription);
-          store.save(game);
-        });
-      }
+    for (const member of game.members)
+      if (member.empire && empires.includes(member.empire)) notifyMember(game, member, title, body(member.empire));
+  }
+
+  function notifyMember(game: StoredGame, member: Member, title: string, body: string): void {
+    const message = { title, body, url: `/play/${game.code}` };
+    for (const subscription of member.subscriptions) {
+      void pusher.send(subscription, message).then((alive) => {
+        if (alive) return;
+        member.subscriptions = member.subscriptions.filter((s) => s !== subscription);
+        commit(game);
+      });
     }
   }
 
@@ -126,7 +152,7 @@ export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): S
     if (!name) throw new RuleError("Enter a name.");
     if (game.members.length >= MAX_PEOPLE) throw new RuleError("This game is full.");
     if (game.members.some((m) => m.name.toLowerCase() === name.toLowerCase()))
-      throw new RuleError("Someone in this game already has that name. If it's you on another phone, ask the host to remove the old one.");
+      throw new HttpError(422, "Someone in this game already has that name.");
     const member: Member = { id: randomBytes(6).toString("hex"), token: token(), name, empire: null, subscriptions: [] };
     game.members.push(member);
     return member;
@@ -137,11 +163,25 @@ export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): S
       member.empire = null;
       return;
     }
-    const open = game.state.status === "lobby" ? game.config.empires : game.state.players.map((p) => p.empire);
+    if (game.state.status === "lobby") throw new RuleError("The host hasn't opened empire selection yet.");
+    const open = game.state.status === "picking" ? game.config.empires : game.state.players.map((p) => p.empire);
     if (typeof empire !== "string" || !open.includes(empire)) throw new RuleError("That empire isn't in this game.");
     const holder = game.members.find((m) => m.empire === empire);
     if (holder && holder !== member) throw new RuleError(`${holder.name} already has ${rules.empireName(empire)}.`);
     member.empire = empire;
+  }
+
+  /** Puts these empires in play, and frees anyone who had picked another one. */
+  function setInPlay(game: StoredGame, empires: string[]): void {
+    game.config.empires = empires;
+    for (const member of game.members) if (member.empire && !empires.includes(member.empire)) member.empire = null;
+  }
+
+  function applySetup(game: StoredGame): void {
+    const available = empiresIn(game.config.sets).length;
+    const people = game.members.length;
+    if (people > available) throw new RuleError(`These sets have ${available} empires, but ${people} people are here. Add a set.`);
+    setInPlay(game, setupFor(game.config.sets, people).empires);
   }
 
   function memberById(game: StoredGame, id: unknown): Member {
@@ -164,7 +204,7 @@ export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): S
       return;
     }
     if (body.type === "pick") {
-      if (state.status !== "lobby" && member.empire) throw new RuleError("The game has started. Ask the host to change your empire.");
+      if (state.status !== "picking" && member.empire) throw new RuleError("The game has started. Ask the host to change your empire.");
       return pickEmpire(game, member, body.empire);
     }
     if (body.type === "leave") {
@@ -190,6 +230,30 @@ export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): S
   function hostAction(game: StoredGame, body: Body): void {
     const { state, config } = game;
     switch (body.type) {
+      case "openPicking":
+        if (state.status !== "lobby") throw new RuleError("Empire selection is already open.");
+        applySetup(game);
+        state.status = "picking";
+        for (const member of game.members) notifyMember(game, member, "Pick your empire", "Everyone's here. Choose the empire you want to play.");
+        return;
+      case "setSets": {
+        if (state.status !== "lobby" && state.status !== "picking") throw new RuleError("The game has started.");
+        const next = { ...config, sets: parseSets(body.sets) };
+        next.empires = empiresIn(next.sets).map((e) => e.id);
+        rules.checkConfig(next);
+        game.config = next;
+        if (state.status === "picking") applySetup(game);
+        return;
+      }
+      case "applySetup":
+        if (state.status !== "picking") throw new RuleError("Empire selection isn't open.");
+        return applySetup(game);
+      case "setInPlay": {
+        if (state.status !== "picking") throw new RuleError("Empire selection isn't open.");
+        const available = empiresIn(config.sets).map((e) => e.id);
+        if (!available.includes(String(body.empire))) throw new RuleError("That empire isn't in these sets.");
+        return setInPlay(game, available.filter((id) => (id === body.empire ? body.on === true : config.empires.includes(id))));
+      }
       case "start":
         rules.start(state, config, new Set(game.members.flatMap((m) => m.empire ?? [])), Date.now());
         return notifyWaiting(game);
@@ -224,9 +288,22 @@ export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): S
         return pickEmpire(game, memberById(game, body.person), body.empire);
       case "remove": {
         const member = memberById(game, body.person);
+        signOut(game, member);
         game.members = game.members.filter((m) => m !== member);
         return;
       }
+      case "allowRejoin": {
+        const member = memberById(game, body.person);
+        if (!member.rejoinToken) throw new RuleError("Nobody is waiting to rejoin as that person.");
+        signOut(game, member);
+        member.token = member.rejoinToken;
+        member.subscriptions = [];
+        delete member.rejoinToken;
+        return;
+      }
+      case "refuseRejoin":
+        delete memberById(game, body.person).rejoinToken;
+        return;
     }
     throw new HttpError(400, "Unknown action.");
   }
@@ -252,14 +329,17 @@ export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): S
     }
   }
 
+  const parseSets = (value: unknown) => SETS.map((s) => s.id).filter((id) => Array.isArray(value) && value.includes(id));
+
   function parseConfig(value: unknown): Config {
     const v = (value ?? {}) as Partial<Record<keyof Config, unknown>>;
-    if (!Array.isArray(v.empires) || !Array.isArray(v.eraStarts) || !Array.isArray(v.confirm))
+    if (!Array.isArray(v.confirm))
       throw new HttpError(400, "The game setup isn't valid.");
+    const sets = parseSets(v.sets);
     const config: Config = {
-      empires: v.empires.map(String),
+      sets,
+      empires: empiresIn(sets).map((e) => e.id),
       expert: v.expert === true,
-      eraStarts: v.eraStarts.map(Number),
       confirm: v.confirm.map((c) => c === true),
       movement: v.movement === "ordered" ? "ordered" : "together",
       autoAdvance: v.autoAdvance === true,
@@ -301,7 +381,7 @@ export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): S
       store.save(game);
       return { code: game.code, hostToken: game.hostToken };
     }
-    const match = /^\/api\/games\/([A-Za-z]{5})(?:\/(join|act|host))?$/.exec(path);
+    const match = /^\/api\/games\/([A-Za-z]{5})(?:\/(join|rejoin|rejoin-status|act|host))?$/.exec(path);
     if (!match) throw new HttpError(404, "Not found.");
     const game = getGame(match[1]);
     if (method === "GET" && !match[2]) return view(game);
@@ -311,6 +391,18 @@ export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): S
       const member = addMember(game, body.name);
       commit(game);
       return { token: member.token, id: member.id };
+    }
+    if (match[2] === "rejoin") {
+      const name = typeof body.name === "string" ? body.name.trim().replace(/\s+/g, " ").toLowerCase() : "";
+      const member = game.members.find((m) => m.name.toLowerCase() === name);
+      if (!member) throw new RuleError("Nobody in this game has that name.");
+      member.rejoinToken = token();
+      commit(game);
+      return { token: member.rejoinToken, id: member.id };
+    }
+    if (match[2] === "rejoin-status") {
+      const has = (t: string | undefined) => t !== undefined && same(t, given);
+      return { status: game.members.some((m) => has(m.token)) ? "allowed" : game.members.some((m) => has(m.rejoinToken)) ? "waiting" : "refused" };
     }
     if (match[2] === "act") {
       const member = game.members.find((m) => same(m.token, given));
@@ -350,7 +442,11 @@ export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): S
       const data = await readFile(join(webDir, file));
       res.writeHead(200, {
         "content-type": TYPES[extname(file)] ?? "application/octet-stream",
-        "cache-control": file.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
+        "cache-control": file.startsWith("/assets/")
+          ? "public, max-age=31536000, immutable"
+          : file.startsWith("/graphics/")
+            ? "public, max-age=86400"
+            : "no-cache",
         "x-content-type-options": "nosniff",
         "referrer-policy": "no-referrer",
       });
@@ -389,19 +485,34 @@ export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): S
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
-      const group = sockets.get(game.code) ?? new Set();
-      sockets.set(game.code, group.add(ws));
+      const group = sockets.get(game.code) ?? new Map<WebSocket, Member | null>();
+      sockets.set(game.code, group.set(ws, null));
       alive.add(ws);
       ws.on("pong", () => alive.add(ws));
       ws.on("error", () => ws.terminate());
-      ws.on("close", () => group.delete(ws));
+      ws.on("close", () => {
+        const member = group.get(ws);
+        group.delete(ws);
+        if (member) broadcast(game);
+      });
+      // A phone sends its token once, so the host can see who has the app open.
+      ws.on("message", (data) => {
+        const member = game.members.find((m) => same(m.token, String(data)));
+        if (!member) return ws.send(JSON.stringify({ signedOut: true }));
+        group.set(ws, member);
+        broadcast(game);
+      });
       ws.send(JSON.stringify(view(game)));
     });
   });
   const heartbeat = setInterval(() => {
     for (const ws of wss.clients) {
       if (!alive.delete(ws)) ws.terminate();
-      else ws.ping();
+      else {
+        ws.ping();
+        // Browsers can't see protocol pings, and phones use these to notice a dead connection.
+        ws.send('{"ping":true}');
+      }
     }
   }, 25_000);
   server.on("close", () => {

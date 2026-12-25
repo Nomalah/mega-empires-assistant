@@ -1,0 +1,43 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Check types and build
+        run: npm run build
+      - name: Test, including 40 random games
+        run: npm test
+        env:
+          GAMES: 40
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t mega-empires .
+      - name: Start it and wait until it answers
+        run: |
+          docker run -d --name app -p 8080:8080 -e HOST_PASSWORD=test -e PUBLIC_URL=https://example.com mega-empires
+          curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8080/api/health || { docker logs app; exit 1; }
+          curl --fail --silent --show-error --output /dev/null http://localhost:8080/graphics/map.webp

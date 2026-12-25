@@ -1,8 +1,8 @@
 import { useState } from "preact/hooks";
-import { DEFAULT_ERA_STARTS, EMPIRES, ERAS, PHASES, SETS, type SetId } from "../../shared/data.ts";
+import { empiresIn, PHASES, SETS, type SetId } from "../../shared/data.ts";
 import type { Config } from "../../shared/game.ts";
 import { call, setHostToken, useAction } from "./api.ts";
-import { Problem, Swatch } from "./ui.tsx";
+import { Problem } from "./ui.tsx";
 
 interface Summary {
   code: string;
@@ -59,7 +59,7 @@ export function HostLogin() {
         {games.map((g) => (
           <li key={g.code}>
             <span>
-              <strong>{g.code}</strong> {g.status === "lobby" ? "Waiting room" : g.status === "finished" ? "Finished" : `Turn ${g.turn}`}
+              <strong>{g.code}</strong> {g.status === "lobby" || g.status === "picking" ? "Waiting room" : g.status === "finished" ? "Finished" : `Turn ${g.turn}`}
               <small>{g.people} people, created {new Date(g.createdAt).toLocaleDateString()}</small>
             </span>
             <button onClick={() => open(g.code, g.hostToken)}>Open</button>
@@ -72,26 +72,16 @@ export function HostLogin() {
 
 function Setup({ password }: { password: string }) {
   const [sets, setSets] = useState<SetId[]>(["west", "east"]);
-  const [left, setLeft] = useState<string[]>([]);
-  const [order, setOrder] = useState(EMPIRES.map((e) => e.id));
-  const [rules, setRules] = useState<Omit<Config, "empires">>({
+  const [rules, setRules] = useState<Omit<Config, "sets" | "empires">>({
     expert: false,
-    eraStarts: DEFAULT_ERA_STARTS,
     confirm: PHASES.map((p) => p.confirm),
     movement: "together",
     autoAdvance: true,
   });
   const { busy, error, run } = useAction();
 
-  const available = order.filter((id) => sets.includes(EMPIRES.find((e) => e.id === id)!.set));
-  const empires = available.filter((id) => !left.includes(id));
+  const most = empiresIn(sets).length;
   const toggle = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
-
-  function move(id: string, by: number) {
-    const swap = available[available.indexOf(id) + by];
-    if (!swap) return;
-    setOrder(order.map((x) => (x === id ? swap : x === swap ? id : x)));
-  }
 
   return (
     <main class="page wide">
@@ -100,7 +90,7 @@ function Setup({ password }: { password: string }) {
         onSubmit={(e) => {
           e.preventDefault();
           void run(async () => {
-            const made = await call<{ code: string; hostToken: string }>("/host/games", { password, config: { ...rules, empires } });
+            const made = await call<{ code: string; hostToken: string }>("/host/games", { password, config: { ...rules, sets } });
             open(made.code, made.hostToken);
           });
         }}
@@ -113,27 +103,9 @@ function Setup({ password }: { password: string }) {
               {s.name}
             </label>
           ))}
-        </fieldset>
-
-        <fieldset>
-          <legend>Which empires can people pick? ({empires.length})</legend>
           <p class="quiet">
-            Untick any that your player count leaves out. Empires that nobody picks are dropped when you start. The order breaks
-            census ties, so move the Far East and Silk Road empires to match your A.S.T. board.
+            {most === 0 ? "Choose at least one set with empires." : `Up to ${most} players. The empires in play are set from the number of people once everyone has joined.`}
           </p>
-          <ol class="empires">
-            {available.map((id, i) => (
-              <li key={id}>
-                <label class="check">
-                  <input type="checkbox" checked={!left.includes(id)} onChange={() => setLeft(toggle(left, id))} />
-                  <Swatch empire={id} />
-                  {EMPIRES.find((e) => e.id === id)!.name}
-                </label>
-                <button type="button" disabled={i === 0} onClick={() => move(id, -1)} aria-label="Move up">↑</button>
-                <button type="button" disabled={i === available.length - 1} onClick={() => move(id, 1)} aria-label="Move down">↓</button>
-              </li>
-            ))}
-          </ol>
         </fieldset>
 
         <fieldset>
@@ -149,7 +121,7 @@ function Setup({ password }: { password: string }) {
         </fieldset>
 
         <details>
-          <summary>Phases and A.S.T. spaces</summary>
+          <summary>Phases</summary>
           <label class="check">
             <input type="checkbox" checked={rules.autoAdvance} onChange={() => setRules({ ...rules, autoAdvance: !rules.autoAdvance })} />
             Go to the next phase as soon as everyone has confirmed
@@ -169,27 +141,10 @@ function Setup({ password }: { password: string }) {
               </label>
             ))}
           </div>
-          <h2>First A.S.T. space of each age</h2>
-          <p class="quiet">Check these against your board. The first space after the start arrow is 1.</p>
-          <div class="columns">
-            {ERAS.map((era, i) => (
-              <label key={era.name}>
-                {era.name}
-                <input
-                  type="number"
-                  min={1}
-                  max={40}
-                  disabled={i === 0}
-                  value={rules.eraStarts[i]}
-                  onInput={(e) => setRules({ ...rules, eraStarts: rules.eraStarts.with(i, Number(e.currentTarget.value)) })}
-                />
-              </label>
-            ))}
-          </div>
         </details>
 
         <Problem>{error}</Problem>
-        <button class="primary" disabled={busy || empires.length < 3}>Create the game code</button>
+        <button class="primary" disabled={busy || most === 0}>Create the game code</button>
       </form>
     </main>
   );

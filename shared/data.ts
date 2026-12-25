@@ -12,45 +12,79 @@ export interface Empire {
   id: string;
   name: string;
   set: SetId;
+  /** Number on the A.S.T. The Far East reuses some of the West and East numbers. */
+  ast: number;
+  /** Color of the empire's tokens. */
+  color: string;
 }
 
-/**
- * Listed in A.S.T.-Ranking order, which breaks census ties.
- * The first 18 follow the printed numbers (#1 to #18). The Far East and Silk Road rulebooks were not
- * public when this was written, so those 12 are only listed by set. Hosts can reorder them in setup.
- */
-export const EMPIRES: Empire[] = [
-  { id: "minoa", name: "Minoa", set: "west" },
-  { id: "saba", name: "Saba", set: "east" },
-  { id: "assyria", name: "Assyria", set: "west" },
-  { id: "maurya", name: "Maurya", set: "east" },
-  { id: "celt", name: "Celt", set: "west" },
-  { id: "babylon", name: "Babylon", set: "east" },
-  { id: "carthage", name: "Carthage", set: "west" },
-  { id: "dravidia", name: "Dravidia", set: "east" },
-  { id: "hatti", name: "Hatti", set: "west" },
-  { id: "kushan", name: "Kushan", set: "east" },
-  { id: "rome", name: "Rome", set: "west" },
-  { id: "persia", name: "Persia", set: "east" },
-  { id: "iberia", name: "Iberia", set: "west" },
-  { id: "nubia", name: "Nubia", set: "east" },
-  { id: "hellas", name: "Hellas", set: "west" },
-  { id: "indus", name: "Indus", set: "east" },
-  { id: "egypt", name: "Egypt", set: "west" },
-  { id: "parthia", name: "Parthia", set: "east" },
-  { id: "heian", name: "Heian", set: "feNorth" },
-  { id: "ming", name: "Ming", set: "feNorth" },
-  { id: "mongol", name: "Mongol", set: "feNorth" },
-  { id: "song", name: "Song", set: "feNorth" },
-  { id: "tang", name: "Tang", set: "feNorth" },
-  { id: "daiviet", name: "Đại Việt", set: "feSouth" },
-  { id: "khmer", name: "Khmer", set: "feSouth" },
-  { id: "majapahit", name: "Majapahit", set: "feSouth" },
-  { id: "srivijaya", name: "Srivijaya", set: "feSouth" },
-  { id: "sulawesi", name: "Sulawesi", set: "feSouth" },
-  { id: "tibet", name: "Tibet", set: "silk" },
-  { id: "zhangzhung", name: "Zhangzhung", set: "silk" },
+// The numbers and colors come from Megatracker (see the README).
+const LIST: Empire[] = [
+  { id: "minoa", name: "Minoa", set: "west", ast: 1, color: "#a8cf55" },
+  { id: "saba", name: "Saba", set: "east", ast: 2, color: "#f36a2d" },
+  { id: "assyria", name: "Assyria", set: "west", ast: 3, color: "#1ccbf2" },
+  { id: "maurya", name: "Maurya", set: "east", ast: 4, color: "#eb212b" },
+  { id: "celt", name: "Celt", set: "west", ast: 5, color: "#35b659" },
+  { id: "babylon", name: "Babylon", set: "east", ast: 6, color: "#808182" },
+  { id: "carthage", name: "Carthage", set: "west", ast: 7, color: "#fb9036" },
+  { id: "dravidia", name: "Dravidia", set: "east", ast: 8, color: "#2e3591" },
+  { id: "hatti", name: "Hatti", set: "west", ast: 9, color: "#f586b6" },
+  { id: "kushan", name: "Kushan", set: "east", ast: 10, color: "#5b0c10" },
+  { id: "rome", name: "Rome", set: "west", ast: 11, color: "#eb0585" },
+  { id: "persia", name: "Persia", set: "east", ast: 12, color: "#912d91" },
+  { id: "iberia", name: "Iberia", set: "west", ast: 13, color: "#d5d5d6" },
+  { id: "nubia", name: "Nubia", set: "east", ast: 14, color: "#00a69b" },
+  { id: "hellas", name: "Hellas", set: "west", ast: 15, color: "#f9ed45" },
+  { id: "indus", name: "Indus", set: "east", ast: 16, color: "#008f48" },
+  { id: "egypt", name: "Egypt", set: "west", ast: 17, color: "#fddec2" },
+  { id: "parthia", name: "Parthia", set: "east", ast: 18, color: "#575622" },
+  { id: "mongol", name: "Mongol", set: "feNorth", ast: 1, color: "#498852" },
+  { id: "majapahit", name: "Majapahit", set: "feSouth", ast: 3, color: "#dea9bf" },
+  { id: "heian", name: "Heian", set: "feNorth", ast: 5, color: "#81588f" },
+  { id: "daiviet", name: "Đại Việt", set: "feSouth", ast: 7, color: "#ecaa54" },
+  { id: "ming", name: "Ming", set: "feNorth", ast: 9, color: "#e8cb53" },
+  { id: "srivijaya", name: "Srivijaya", set: "feSouth", ast: 11, color: "#9dcbd7" },
+  { id: "tang", name: "Tang", set: "feNorth", ast: 13, color: "#d74987" },
+  { id: "khmer", name: "Khmer", set: "feSouth", ast: 15, color: "#f6e4ad" },
+  { id: "song", name: "Song", set: "feNorth", ast: 17, color: "#5da3d8" },
+  { id: "sulawesi", name: "Sulawesi", set: "feSouth", ast: 19, color: "#a7c07c" },
+  { id: "zhangzhung", name: "Zhangzhung", set: "silk", ast: 20, color: "#346f92" },
+  { id: "tibet", name: "Tibet", set: "silk", ast: 21, color: "#828385" },
 ];
+
+const isFarEast = (e: Empire) => e.set !== "west" && e.set !== "east";
+
+/** In A.S.T.-Ranking order. Where a number repeats, the West or East empire goes first. */
+export const EMPIRES = LIST.toSorted((a, b) => a.ast - b.ast || Number(isFarEast(a)) - Number(isFarEast(b)));
+
+export function getEmpire(id: string): Empire {
+  const empire = EMPIRES.find((e) => e.id === id);
+  if (!empire) throw new Error(`Unknown empire ${id}`);
+  return empire;
+}
+
+/** The empires these sets offer. Zhangzhung only plays when the West or the East does. */
+export const empiresIn = (sets: SetId[]) =>
+  EMPIRES.filter((e) => sets.includes(e.set) && (e.id !== "zhangzhung" || sets.includes("west") || sets.includes("east")));
+
+export interface Track {
+  /** First space of each of the six ages. Markers start on space 1. */
+  starts: number[];
+  /** Reaching this space ends the game. */
+  last: number;
+}
+
+/** Each row of the A.S.T. has its own age lengths. The Far East's expert rows aren't confirmed, so they use the usual ones. */
+export function trackOf(id: string, expert: boolean): Track {
+  if (expert)
+    return { starts: ["minoa", "saba", "kushan", "iberia"].includes(id) ? [1, 7, 9, 12, 15, 16] : [1, 6, 9, 12, 15, 16], last: 17 };
+  if (["minoa", "saba", "majapahit", "sulawesi"].includes(id)) return { starts: [1, 7, 10, 12, 15, 16], last: 16 };
+  if (["celt", "carthage", "iberia", "parthia", "mongol"].includes(id)) return { starts: [1, 6, 10, 12, 15, 16], last: 16 };
+  return { starts: [1, 6, 9, 12, 15, 16], last: 16 };
+}
+
+/** The Far East has 15 advances costing under 100, where the West and East have 17. */
+export const cheapAdvances = (id: string) => (isFarEast(getEmpire(id)) ? 15 : 17);
 
 export type Input = "census" | "cities" | "ast";
 
@@ -125,12 +159,9 @@ export const ERAS: Era[] = [
     name: "Late Iron Age",
     short: "Late Iron",
     basic: { cities: 5, also: "3 advances costing 200 or more" },
-    expert: { cities: 6, also: "17 advances costing under 100 and 56 victory points in advances" },
+    expert: { cities: 6, also: "all {cheap} advances costing under 100 and 56 victory points in advances" },
   },
 ];
-
-/** First space of each era. A placeholder to be checked against the printed board; editable in setup. */
-export const DEFAULT_ERA_STARTS = [1, 5, 8, 11, 14, 16];
 
 export const MAX_TOKENS = 55;
 export const MAX_CITIES = 9;

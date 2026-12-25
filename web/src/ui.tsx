@@ -1,14 +1,8 @@
 import type { ComponentChildren } from "preact";
-import { EMPIRES } from "../../shared/data.ts";
-
-/** Neighbouring empires get clearly different hues. */
-export const empireColor = (id: string) => {
-  const i = EMPIRES.findIndex((e) => e.id === id);
-  return `oklch(${i % 2 ? 0.8 : 0.7} 0.13 ${(i * 137.5) % 360})`;
-};
+import { getEmpire } from "../../shared/data.ts";
 
 export const Swatch = ({ empire }: { empire: string }) => (
-  <span class="swatch" style={{ background: empireColor(empire) }} aria-hidden="true" />
+  <img class="swatch" src={`/graphics/tokens/${empire}.webp`} style={{ background: getEmpire(empire).color }} alt="" />
 );
 
 export const Problem = ({ children }: { children: ComponentChildren }) =>

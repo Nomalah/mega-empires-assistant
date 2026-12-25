@@ -9,14 +9,19 @@ export class ApiError extends Error {
   }
 }
 
-export async function call<T>(path: string, body?: unknown): Promise<T> {
+export async function call<T>(path: string, body?: unknown, retries = 0): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
       method: body ? "POST" : "GET",
+      signal: AbortSignal.timeout(8000),
       ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
     });
   } catch {
+    if (retries > 0) {
+      await new Promise((done) => setTimeout(done, 1500));
+      return call(path, body, retries - 1);
+    }
     throw new ApiError(0, "Can't reach the server. Check your connection and try again.");
   }
   const value = await res.json().catch(() => ({ error: "The server didn't answer properly. Try again." }));
@@ -41,8 +46,14 @@ export const getLastGame = () => read("lastGame");
 export const getHostToken = (code: string) => read(`host:${code}`);
 export const setHostToken = (code: string, token: string) => write(`host:${code}`, token);
 
-/** Keeps a live copy of the game, reconnecting whenever the connection drops or the phone wakes. */
-export function useGame(code: string) {
+/** The server sends something at least every 25 seconds, so a longer silence means the connection is dead. */
+const SILENCE = 40_000;
+
+/**
+ * Keeps a live copy of the game, reconnecting whenever the connection drops or the phone wakes.
+ * With a token, it also tells the server whose phone this is.
+ */
+export function useGame(code: string, token?: string, onSignedOut?: () => void) {
   const [game, setGame] = useState<PublicGame | null>(null);
   const [online, setOnline] = useState(true);
   const [missing, setMissing] = useState(false);
@@ -50,15 +61,26 @@ export function useGame(code: string) {
   useEffect(() => {
     let socket: WebSocket | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
 
     function connect() {
       clearTimeout(timer);
       const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?code=${code}`);
       socket = ws;
+      const listen = () => {
+        clearTimeout(watchdog);
+        watchdog = setTimeout(reconnect, SILENCE);
+      };
+      listen();
+      ws.onopen = () => token && ws.send(token);
       ws.onmessage = (event) => {
-        setGame(JSON.parse(event.data));
+        if (socket !== ws) return;
+        listen();
         setOnline(true);
+        const message = JSON.parse(event.data);
+        if (message.signedOut) onSignedOut?.();
+        else if (!message.ping) setGame(message);
       };
       ws.onclose = () => {
         if (stopped || socket !== ws) return;
@@ -69,21 +91,26 @@ export function useGame(code: string) {
         });
       };
     }
-    function wake() {
-      if (document.visibilityState !== "visible") return;
+    function reconnect() {
       const old = socket;
       connect();
       old?.close();
     }
+    const wake = () => {
+      if (document.visibilityState === "visible") reconnect();
+    };
     connect();
+    window.addEventListener("online", reconnect);
     document.addEventListener("visibilitychange", wake);
     return () => {
       stopped = true;
       clearTimeout(timer);
+      clearTimeout(watchdog);
+      window.removeEventListener("online", reconnect);
       document.removeEventListener("visibilitychange", wake);
       socket?.close();
     };
-  }, [code]);
+  }, [code, token]);
 
   return { game, online, missing };
 }
@@ -105,7 +132,8 @@ export function useAction() {
       setBusy(false);
     }
   }, []);
-  return { busy, error, run };
+  const clear = useCallback(() => setError(""), []);
+  return { busy, error, run, clear };
 }
 
 export function useWakeLock() {

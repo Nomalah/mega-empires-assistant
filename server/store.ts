@@ -6,6 +6,8 @@ import type { Config, GameState, Person } from "../shared/game.ts";
 export interface Member extends Person {
   token: string;
   subscriptions: PushSubscription[];
+  /** Token of another phone that asked to take this person's place. It only works once the host agrees. */
+  rejoinToken?: string;
 }
 
 export interface StoredGame {

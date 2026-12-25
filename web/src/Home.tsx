@@ -8,6 +8,7 @@ export function Home() {
   const last = getLastGame();
   return (
     <main class="page">
+      <div class="cover"><img class="logo" src="/graphics/logo.webp" alt="Mega Empires" /></div>
       <h1>Join a game</h1>
       <form
         onSubmit={(e) => {
