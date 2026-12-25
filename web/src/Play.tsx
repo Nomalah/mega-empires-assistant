@@ -7,7 +7,7 @@ import {
 import { ApiError, call, getSeat, setSeat, useAction, useGame, useWakeLock, type Seat } from "./api.ts";
 import { canPush, isInstalled, isIos, turnOnPush } from "./push.ts";
 import { EmpireMap, mapBox } from "./EmpireMap.tsx";
-import { GameStatus, Problem, Stepper, Swatch } from "./ui.tsx";
+import { GameStatus, Problem, retryImage, Stepper, Swatch } from "./ui.tsx";
 
 export function Play({ code }: { code: string }) {
   const [seat, setSeatState] = useState(() => getSeat(code));
@@ -47,7 +47,7 @@ export function Play({ code }: { code: string }) {
         <strong>{me.empire ? empireName(me.empire) : me.name}</strong>
         <span>{me.empire && `${me.name} · `}Game {code}</span>
       </header>
-      {me.empire && <img class="portrait" src={`/graphics/empires/${me.empire}.webp`} alt="" />}
+      {me.empire && <img class="portrait" src={`/graphics/empires/${me.empire}.webp`} alt="" onError={retryImage} />}
       {game.status === "finished" ? (
         <><h1>The game is over</h1><p>Count your victory points.</p></>
       ) : game.status === "playing" && player ? (

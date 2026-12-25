@@ -21,9 +21,9 @@ const pusher = {
 };
 
 async function run() {
-  const server = createApp({ dataDir, webDir: "/nonexistent", hostPassword: "secret", pusher });
+  const { server, stop } = createApp({ dataDir, webDir: "/nonexistent", hostPassword: "secret", pusher });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  after(() => server.close());
+  after(stop);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
   const post = async (path: string, body: object) => {
     const res = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -34,7 +34,7 @@ async function run() {
     assert.equal(res.status, 200, JSON.stringify(res.body));
     return res.body;
   };
-  return { base, post, ok, view: async (code: string) => (await (await fetch(`${base}/games/${code}`)).json()) as PublicGame };
+  return { base, stop, post, ok, view: async (code: string) => (await (await fetch(`${base}/games/${code}`)).json()) as PublicGame };
 }
 
 const config = {
@@ -189,4 +189,14 @@ test("someone can come back on another phone once the host agrees", async () => 
   assert.equal((await view(code)).people[0]!.empire, "rome");
   socket.close();
   await until(() => socket.readyState === WebSocket.CLOSED);
+});
+
+test("stopping the server disconnects open screens, so they can find the new one", async () => {
+  const { base, ok, stop } = await run();
+  const { code } = await ok("/host/games", { password: "secret", config });
+  const socket = new WebSocket(`${base.replace("http", "ws").replace("/api", "")}/ws?code=${code}`);
+  await new Promise((done) => socket.once("message", done));
+  const closed = new Promise((done) => socket.once("close", done));
+  await stop();
+  await closed;
 });

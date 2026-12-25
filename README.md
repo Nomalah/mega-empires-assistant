@@ -54,7 +54,7 @@ Notifications can arrive late or be silenced by a phone's settings. The page its
 
 ## Lost connections and new phones
 
-Phones and the projector reconnect by themselves, and nothing is lost while they're away. Someone who comes back on another phone enters the same name and taps **That's me**. The host then lets them in from the projector, and the old phone is signed out.
+Phones and the projector reconnect by themselves, also after the server restarts, and nothing is lost while they're away. Someone who comes back on another phone enters the same name and taps **That's me**. The host then lets them in from the projector, and the old phone is signed out.
 
 ## Check these against your copy of the game
 

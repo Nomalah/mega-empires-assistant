@@ -2,6 +2,7 @@ import { useId } from "preact/hooks";
 import { EMPIRES, empiresIn, getEmpire, type SetId } from "../../shared/data.ts";
 import type { PublicGame } from "../../shared/game.ts";
 import { REGIONS } from "./regions.ts";
+import { retryImage } from "./ui.tsx";
 
 /** The parts of the board that come with each set, as x, y, width and height on the map. */
 const PANELS: Record<SetId, [number, number, number, number][]> = {
@@ -57,7 +58,7 @@ export function EmpireMap({ game, highlight, mine, canTap, onTap }: Props) {
     <svg class="map" viewBox={`${x} ${y} ${width} ${height}`} role="group" aria-label="Map of the empires">
       <clipPath id={id}>{panels.map(([px, py, w, h]) => <rect key={`${px},${py}`} x={px} y={py} width={w} height={h} />)}</clipPath>
       <g clip-path={`url(#${id})`}>
-        <image href="/graphics/map.webp" width="1920" height="1141" />
+        <image href="/graphics/map.webp" width="1920" height="1141" onError={retryImage} />
         {regions.map((r) => (
           <path
             key={r.empire}

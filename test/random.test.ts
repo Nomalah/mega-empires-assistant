@@ -29,14 +29,14 @@ function randomFrom(seed: number) {
   return { int, chance, pick, shuffle };
 }
 
-const server = createApp({
+const { server, stop } = createApp({
   dataDir: mkdtempSync(join(tmpdir(), "mega-random-")),
   webDir: "/nonexistent",
   hostPassword: "secret",
   pusher: { publicKey: "key", send: async () => true },
 });
 await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-after(() => server.close());
+after(stop);
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
 
 async function post(path: string, body: object): Promise<{ status: number; body: any }> {

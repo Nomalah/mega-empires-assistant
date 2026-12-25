@@ -1,8 +1,18 @@
 import type { ComponentChildren } from "preact";
 import { getEmpire } from "../../shared/data.ts";
 
+/** Asks for a picture again if the server was away when the page first needed it. */
+export function retryImage(event: Event) {
+  const image = event.currentTarget as Element;
+  const name = image.hasAttribute("href") ? "href" : "src";
+  const address = image.getAttribute(name);
+  if (!address) return;
+  image.removeAttribute(name);
+  setTimeout(() => image.hasAttribute(name) || image.setAttribute(name, address), 3000);
+}
+
 export const Swatch = ({ empire }: { empire: string }) => (
-  <img class="swatch" src={`/graphics/tokens/${empire}.webp`} style={{ background: getEmpire(empire).color }} alt="" />
+  <img class="swatch" src={`/graphics/tokens/${empire}.webp`} style={{ background: getEmpire(empire).color }} alt="" onError={retryImage} />
 );
 
 export const Problem = ({ children }: { children: ComponentChildren }) =>

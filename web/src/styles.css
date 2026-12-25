@@ -99,6 +99,7 @@ td.row { flex-wrap: nowrap; min-height: 56px; }
 .done, .waiting, .notice { background: var(--panel); padding: 1rem; border-radius: 6px; display: grid; gap: 0.7rem; font-size: 1.25rem; }
 .notice { font-size: 1.1rem; }
 .notice.row { display: flex; }
+.rejoins { display: grid; gap: 0.6rem; }
 .facts { display: grid; grid-template-columns: repeat(3, 1fr); border-block: 1px solid var(--line); padding: 0.7rem 0; }
 .facts dt { color: var(--soft); }
 .facts dd { font-size: 1.5rem; font-weight: 700; }
@@ -107,9 +108,13 @@ td.row { flex-wrap: nowrap; min-height: 56px; }
 .picker small { display: block; font-weight: 500; }
 .picker [aria-pressed="true"] { border: 2px solid var(--gold); opacity: 1; }
 
+@media (max-height: 700px) { .portrait { max-height: 4.5rem; } }
+
 /* Projector. Sizes follow the window so 30 rows always fit. */
 .display { height: 100dvh; display: grid; grid-template-rows: 1fr auto; overflow: hidden; font-size: 2vh; }
-.display .notice { padding: 0.5vh 1vw; margin-right: auto; font-size: 2.2vh; }
+.display .notice { padding: 1vh 1vw; font-size: 2.2vh; box-shadow: 0 0 0 0.3vh var(--gold); }
+/* Over the board, because making room for it would push rows off the screen. */
+.display .rejoins { position: fixed; top: 1vh; left: 50%; translate: -50%; z-index: 1; max-width: 90vw; }
 .display footer { display: flex; flex-wrap: wrap; gap: 1vh; justify-content: flex-end; align-items: center; padding: 0.8vh 1.5vw; border-top: 1px solid var(--line); }
 .display footer :is(button, .button) { min-height: 4vh; font-size: 1.9vh; padding: 0 1.2vw; }
 .lobby { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 4vw; padding: 3vh 3vw; min-height: 0; font-size: 2.8vh; }
@@ -187,4 +192,4 @@ td.row { flex-wrap: nowrap; min-height: 56px; }
 .cities dd { display: flex; flex-wrap: wrap; gap: 0.2vh 1vw; font-size: 2.3vh; line-height: 1.25; }
 .cities dd span { white-space: nowrap; }
 .cities dd .swatch { margin-right: 0.3em; }
-:is(.era-4, .era-5).era { font-size: 1.25vh; }
+:is(.era-4, .era-5).era { font-size: 1.35vh; line-height: 1.4vh; white-space: normal; }

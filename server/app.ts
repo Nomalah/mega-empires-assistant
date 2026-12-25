@@ -17,6 +17,12 @@ export interface Options {
   pusher: Pusher;
 }
 
+export interface App {
+  server: Server;
+  /** Closes every connection too. Phones and the projector reconnect once a new server is up. */
+  stop: () => Promise<void>;
+}
+
 type Body = Record<string, unknown>;
 
 class HttpError extends Error {
@@ -50,7 +56,7 @@ const same = (a: string, b: string) =>
 const clientAddress = (req: IncomingMessage) =>
   String(req.headers["x-forwarded-for"] ?? "").split(",").at(-1)!.trim() || (req.socket.remoteAddress ?? "");
 
-export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): Server {
+export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): App {
   const store = new Store(dataDir);
   /** Open connections by game, each with the member it belongs to once it has said so. */
   const sockets = new Map<string, Map<WebSocket, Member | null>>();
@@ -515,10 +521,15 @@ export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): S
       }
     }
   }, 25_000);
-  server.on("close", () => {
-    clearInterval(heartbeat);
-    for (const ws of wss.clients) ws.terminate();
-  });
 
-  return server;
+  const stop = () =>
+    new Promise<void>((done) => {
+      clearInterval(heartbeat);
+      server.close(() => done());
+      server.closeAllConnections();
+      // The server doesn't count these as its own, and would wait for them forever.
+      for (const ws of wss.clients) ws.terminate();
+    });
+
+  return { server, stop };
 }

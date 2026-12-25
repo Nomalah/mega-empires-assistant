@@ -78,7 +78,9 @@ export function HostMap({ game, busy, act }: { game: PublicGame; busy: boolean; 
 
 /** Asks the host whether a new phone really belongs to someone already in the game. */
 export function RejoinRequests({ game, busy, act }: { game: PublicGame; busy: boolean; act: HostAct }) {
-  return game.people.filter((p) => p.rejoining).map((p) => (
+  const requests = game.people.filter((p) => p.rejoining);
+  if (requests.length === 0) return null;
+  return <div class="rejoins">{requests.map((p) => (
     <div class="notice row" role="alert" key={p.id}>
       <p>
         <strong>{p.name}</strong> wants to come back on another phone.
@@ -87,7 +89,7 @@ export function RejoinRequests({ game, busy, act }: { game: PublicGame; busy: bo
       <button class="primary" disabled={busy} onClick={() => void act({ type: "allowRejoin", person: p.id })}>Let them in</button>
       <button disabled={busy} onClick={() => void act({ type: "refuseRejoin", person: p.id })}>Refuse</button>
     </div>
-  ));
+  ))}</div>;
 }
 
 export function HostPanel({ code }: { code: string }) {

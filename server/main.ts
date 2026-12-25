@@ -13,7 +13,7 @@ if (!hostPassword || !publicUrl?.startsWith("https://")) {
 }
 
 mkdirSync(dataDir, { recursive: true });
-const server = createApp({
+const { server, stop } = createApp({
   dataDir,
   webDir: resolve(import.meta.dirname, "../dist"),
   hostPassword,
@@ -22,8 +22,5 @@ const server = createApp({
 server.listen(port, () => console.log(`Listening on port ${port}`));
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.on(signal, () => {
-    server.close(() => process.exit(0));
-    server.closeAllConnections();
-  });
+  process.on(signal, () => void stop().then(() => process.exit(0)));
 }
