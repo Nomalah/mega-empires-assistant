@@ -59,10 +59,8 @@ jobs:
       - run: npm run build:pages
       - name: Publish the trial version to the gh-pages branch
         run: |
-          cp -r .git dist-pages/.git
-          cd dist-pages
-          touch .nojekyll
-          git checkout --orphan gh-pages
-          git add --all
+          touch dist-pages/.nojekyll
+          git checkout --quiet --orphan gh-pages
+          git --work-tree=dist-pages add --all
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit --quiet --message "Trial version of $GITHUB_SHA"
           git push --force origin gh-pages
