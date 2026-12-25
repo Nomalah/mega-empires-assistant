@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { empiresIn, PHASES, trackOf } from "../shared/data.ts";
-import { advance, confirm, movementOrder, newLobby, RuleError, start, waitingFor, type Config } from "../shared/game.ts";
+import { empiresIn, PHASES, trackOf, type SetId } from "../shared/data.ts";
+import { advance, confirm, edit, endNotice, movementOrder, newLobby, RuleError, start, waitingFor, type Config } from "../shared/game.ts";
+import { blocksOf, setupFor } from "../shared/setups.ts";
 
 const config: Config = {
   sets: ["west", "east"],
@@ -66,7 +67,7 @@ test("entering a new age needs its cities; markers move when the phase ends", ()
   find("minoa").cities = 2;
   confirm(g, c, "minoa", { choice: "advance" });
   assert.equal(find("minoa").ast, 6);
-  advance(g, 0);
+  advance(g, c, 0);
   assert.equal(find("minoa").ast, 7);
   assert.deepEqual([g.turn, g.phase], [2, 0]);
 });
@@ -78,7 +79,7 @@ test("only the expert game moves a marker back", () => {
     find("minoa").ast = 7;
     if (expert) confirm(g, c, "minoa", { choice: "back" });
     else assert.throws(() => confirm(g, c, "minoa", { choice: "back" }), RuleError);
-    advance(g, 0);
+    advance(g, c, 0);
     assert.equal(find("minoa").ast, expert ? 6 : 7);
   }
 });
@@ -92,4 +93,64 @@ test("sets offer the right number of empires, in ranking order", () => {
   assert.deepEqual(all.slice(0, 4).map((e) => e.id), ["minoa", "mongol", "saba", "assyria"]);
   for (const expert of [true, false])
     for (const { id } of all) assert.ok(trackOf(id, expert).starts.every((s, i, a) => i === 0 || s > a[i - 1]!));
+});
+
+test("the basic game ends on the last space, and the expert game a turn after someone enters the last age", () => {
+  const basic = game();
+  basic.find("saba").ast = 16;
+  assert.match(endNotice(basic.g, basic.c)!, /ends now/);
+
+  const { g, c, find } = game({ expert: true });
+  g.phase = 12;
+  find("saba").ast = 15;
+  find("saba").cities = 6;
+  assert.equal(endNotice(g, c), null);
+  confirm(g, c, "saba", { choice: "advance" });
+  advance(g, c, 0);
+  assert.match(endNotice(g, c)!, /final turn\.$/);
+  g.phase = 12;
+  advance(g, c, 0);
+  assert.match(endNotice(g, c)!, /ends now/);
+  // The host corrects a mistake: nobody is in the last age after all.
+  edit(g, c, "saba", { ast: 15 });
+  assert.equal(endNotice(g, c), null);
+});
+
+test("the rulebooks have a setup for each of these player counts", () => {
+  const counts: [SetId[], number, number][] = [
+    [["west"], 3, 9],
+    [["east"], 3, 9],
+    [["west", "east"], 10, 18],
+    [["west", "east", "silk"], 10, 20],
+    [["feNorth"], 3, 5],
+    [["feSouth"], 3, 5],
+    [["feNorth", "feSouth"], 6, 10],
+    [["feNorth", "feSouth", "silk"], 6, 11],
+    [["east", "feNorth", "feSouth", "silk"], 12, 20],
+    [["west", "east", "feNorth", "feSouth", "silk"], 12, 30],
+  ];
+  for (const [sets, from, to] of counts)
+    for (let n = from; n <= to; n++) {
+      const { empires, official } = setupFor(sets, n);
+      assert.ok(official, `${sets} has no setup for ${n}`);
+      assert.equal(new Set(empires).size, n, `${sets} for ${n}`);
+    }
+});
+
+test("blocks split large games evenly", () => {
+  const all: SetId[] = ["west", "east", "feNorth", "feSouth", "silk"];
+  const sizes = (sets: SetId[], n: number) => {
+    const blocks = [...blocksOf(setupFor(sets, n).empires).values()];
+    return ["West", "East", "Far East"].map((b) => blocks.filter((x) => x === b).length);
+  };
+  assert.deepEqual(sizes(["feNorth", "feSouth", "silk"], 11), [0, 0, 0]);
+  assert.deepEqual(sizes(["west", "east"], 13), [6, 7, 0]);
+  assert.deepEqual(sizes(all, 12), [0, 6, 6]);
+  assert.deepEqual(sizes(all, 21), [7, 7, 7]);
+  assert.deepEqual(sizes(all, 24), [8, 8, 8]);
+  assert.deepEqual(sizes(all, 30), [10, 10, 10]);
+  for (let n = 12; n <= 30; n++) {
+    const used = sizes(all, n).filter((x) => x > 0);
+    assert.ok(Math.max(...used) - Math.min(...used) <= 1, `${n} players: ${used}`);
+  }
 });

@@ -1,7 +1,8 @@
 import qrcode from "qrcode-generator";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { ERAS, getEmpire, MAX_CITIES, PHASES, trackOf } from "../../shared/data.ts";
-import { empireName, eraAt, finalReached, movementOrder, waitingFor, type PublicGame } from "../../shared/game.ts";
+import { empireName, endNotice, eraAt, movementOrder, waitingFor, type PublicGame } from "../../shared/game.ts";
+import { blocksOf } from "../../shared/setups.ts";
 import { useGame, useWakeLock } from "./api.ts";
 import { mapBox } from "./EmpireMap.tsx";
 import { HostButtons, HostMap, RejoinRequests, SetupNote, useHost, type HostAct } from "./HostPanel.tsx";
@@ -91,6 +92,10 @@ function Board({ game }: { game: PublicGame }) {
   const topCities = Math.max(5, ...players.map((p) => p.cities));
   const cityRows = Array.from({ length: Math.min(topCities, MAX_CITIES) + 1 }, (_, i) => i).reverse();
   const phase = PHASES[game.phase]!;
+  const notice = endNotice(game, config);
+  // Large games count cities, and deal trade cards, separately for each block.
+  const blockOf = blocksOf(players.map((p) => p.empire));
+  const blocks = (["West", "East", "Far East"] as const).filter((b) => [...blockOf.values()].includes(b));
 
   return (
     <div class="board" style={{ "--rows": players.length }}>
@@ -111,7 +116,7 @@ function Board({ game }: { game: PublicGame }) {
         </ol>
         <Clock since={game.phaseStartedAt} />
       </header>
-      {finalReached(game, config) && game.status === "playing" && <p class="final">The last A.S.T. space has been reached</p>}
+      {notice && <p class="final">{notice}</p>}
 
       <section class="ast">
         <h2>A.S.T.</h2>
@@ -156,11 +161,18 @@ function Board({ game }: { game: PublicGame }) {
 
       <section class="cities">
         <h2>Cities</h2>
-        <dl>
+        <dl class={blocks.length > 0 ? "blocks" : ""}>
+          {blocks.length > 0 && <div class="block-names"><dt />{blocks.map((b) => <dd key={b}>{b}</dd>)}</div>}
           {cityRows.map((n) => (
             <div key={n}>
               <dt>{n}</dt>
-              <dd>{players.filter((p) => p.cities === n).map((p) => <span key={p.empire}><Swatch empire={p.empire} />{empireName(p.empire)}</span>)}</dd>
+              {(blocks.length > 0 ? blocks : [undefined]).map((block) => (
+                <dd key={block ?? "all"}>
+                  {players.filter((p) => p.cities === n && blockOf.get(p.empire) === block).map((p) => (
+                    <span key={p.empire}><Swatch empire={p.empire} />{empireName(p.empire)}</span>
+                  ))}
+                </dd>
+              ))}
             </div>
           ))}
         </dl>

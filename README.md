@@ -1,6 +1,6 @@
 # Mega Empires Assistant
 
-Helps run a game of Mega Empires with up to 30 players. The projector shows the A.S.T., census, cities, turn and phase. Players follow along on their phones, get a notification when the game needs them, and confirm when they're done.
+Helps run a game of Mega Empires with up to 30 players. The projector shows the A.S.T., census, cities, turn and phase. With 12 or more players, cities are counted separately for each trade block. Players follow along on their phones, get a notification when the game needs them, and confirm when they're done.
 
 This is an unofficial fan project. Trading, calamities and civilization advances stay on the table; the app doesn't track them.
 
@@ -56,11 +56,11 @@ Notifications can arrive late or be silenced by a phone's settings. The page its
 
 Phones and the projector reconnect by themselves, also after the server restarts, and nothing is lost while they're away. Someone who comes back on another phone enters the same name and taps **That's me**. The host then lets them in from the projector, and the old phone is signed out.
 
-## Check these against your copy of the game
+## Where the rules data lives
 
-- **Far East rows on the expert A.S.T.** These use the usual age lengths, because no source showed them. On the basic A.S.T., one space each for Song and Srivijaya is also assumed. Both are in `trackOf` in `shared/data.ts`.
-- **Borders of Mongol, Heian and Sulawesi.** No published setup map shows them, so they're estimated in `web/src/regions.ts`. They only affect the picture.
-- **The setup for 21 players with every set.** The published map cuts off one name, taken to be Srivijaya. Setups are in `shared/setups.ts`.
+- **Setups and trade blocks:** `shared/setups.ts`. The alternative setups in the Silk Road rulebook aren't included. To play one, choose the empires on the host's map.
+- **A.S.T. rows and age requirements:** `shared/data.ts`.
+- **Borders on the map:** `web/src/regions.ts`. They only affect the picture.
 
 ## Graphics
 

@@ -31,6 +31,8 @@ export interface GameState {
   turn: number;
   phase: number;
   phaseStartedAt: number;
+  /** The expert game's last turn, once someone has entered the last age. */
+  finalTurn?: number;
   /** In A.S.T.-Ranking order. Empty until the host starts the game. */
   players: Player[];
 }
@@ -128,7 +130,15 @@ export function waitingFor(g: GameState, config: Config): Player[] {
   return g.players.filter((p) => !p.confirmed);
 }
 
-export const finalReached = (g: GameState, config: Config) => g.players.some((p) => p.ast >= lastSpace(p.empire, config));
+const inLastAge = (g: GameState, config: Config) => g.players.some((p) => eraAt(p.empire, p.ast, config) === ERAS.length - 1);
+
+/** Tells everyone when the game is about to end. The expert game plays one more turn after someone enters the last age. */
+export function endNotice(g: GameState, config: Config): string | null {
+  if (g.status !== "playing") return null;
+  if (!config.expert) return inLastAge(g, config) ? "The last A.S.T. space has been reached. The game ends now." : null;
+  if (g.finalTurn === undefined) return null;
+  return g.turn > g.finalTurn ? "The final turn is over. The game ends now." : "This is the final turn.";
+}
 
 function whole(value: unknown, max: number, label: string, min = 0): number {
   if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max)
@@ -159,7 +169,7 @@ export function confirm(g: GameState, config: Config, empire: string, answer: { 
   p.confirmed = true;
 }
 
-export function advance(g: GameState, now: number): void {
+export function advance(g: GameState, config: Config, now: number): void {
   if (g.status !== "playing") throw new RuleError("The game isn't running.");
   if (PHASES[g.phase]!.input === "ast") {
     for (const p of g.players) {
@@ -171,6 +181,7 @@ export function advance(g: GameState, now: number): void {
   if (g.phase === PHASES.length) {
     g.phase = 0;
     g.turn += 1;
+    if (config.expert && inLastAge(g, config)) g.finalTurn ??= g.turn;
   }
   g.phaseStartedAt = now;
   for (const p of g.players) {
@@ -184,6 +195,7 @@ export function edit(g: GameState, config: Config, empire: string, patch: Record
   if ("census" in patch) p.census = whole(patch.census, MAX_TOKENS, "Population");
   if ("cities" in patch) p.cities = whole(patch.cities, MAX_CITIES, "The city count");
   if ("ast" in patch) p.ast = whole(patch.ast, lastSpace(empire, config), "The A.S.T. space", 1);
+  if (g.finalTurn !== undefined && !inLastAge(g, config)) delete g.finalTurn;
   if ("military" in patch) p.military = patch.military === true;
 }
 

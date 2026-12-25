@@ -140,7 +140,7 @@ export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): A
 
   function nextPhase(game: StoredGame): void {
     const before = structuredClone(game.state);
-    rules.advance(game.state, Date.now());
+    rules.advance(game.state, game.config, Date.now());
     game.history = [...game.history, before].slice(-HISTORY);
     notifyWaiting(game);
   }

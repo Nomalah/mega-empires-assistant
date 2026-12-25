@@ -74,10 +74,12 @@ export interface Track {
   last: number;
 }
 
-/** Each row of the A.S.T. has its own age lengths. The Far East's expert rows aren't confirmed, so they use the usual ones. */
+/** Each row of the A.S.T. has its own age lengths. */
+const LONG_START_EXPERT = ["minoa", "mongol", "saba", "majapahit", "heian", "kushan", "iberia", "sulawesi"];
+
 export function trackOf(id: string, expert: boolean): Track {
   if (expert)
-    return { starts: ["minoa", "saba", "kushan", "iberia"].includes(id) ? [1, 7, 9, 12, 15, 16] : [1, 6, 9, 12, 15, 16], last: 17 };
+    return { starts: LONG_START_EXPERT.includes(id) ? [1, 7, 9, 12, 15, 16] : [1, 6, 9, 12, 15, 16], last: 17 };
   if (["minoa", "saba", "majapahit", "sulawesi"].includes(id)) return { starts: [1, 7, 10, 12, 15, 16], last: 16 };
   if (["celt", "carthage", "iberia", "parthia", "mongol"].includes(id)) return { starts: [1, 6, 10, 12, 15, 16], last: 16 };
   return { starts: [1, 6, 9, 12, 15, 16], last: 16 };

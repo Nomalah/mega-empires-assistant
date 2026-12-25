@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ERAS, getEmpire, MAX_CITIES, MAX_TOKENS, PHASES } from "../../shared/data.ts";
 import {
-  empireName, eraAt, finalReached, lastSpace, movementOrder, MOVEMENT_PHASE, mustGoBack, nextRequirement, waitingFor,
+  empireName, endNotice, eraAt, lastSpace, movementOrder, MOVEMENT_PHASE, mustGoBack, nextRequirement, waitingFor,
   type AstChoice, type Player, type PublicGame,
 } from "../../shared/game.ts";
+import { blocksOf } from "../../shared/setups.ts";
 import { ApiError, call, getSeat, setSeat, useAction, useGame, useWakeLock, type Seat } from "./api.ts";
 import { canPush, isInstalled, isIos, turnOnPush } from "./push.ts";
 import { EmpireMap, mapBox } from "./EmpireMap.tsx";
@@ -215,6 +216,8 @@ function Turn({ game, player, busy, act }: { game: PublicGame; player: Player; b
   const order = movementOrder(game.players);
   const place = order.indexOf(player) + 1;
   const need = nextRequirement(player, config);
+  const notice = endNotice(game, config);
+  const block = blocksOf(game.players.map((p) => p.empire)).get(player.empire);
   const wasMyTurn = useRef(false);
   useWakeLock();
   useEffect(() => {
@@ -228,13 +231,13 @@ function Turn({ game, player, busy, act }: { game: PublicGame; player: Player; b
 
   return (
     <>
-      {finalReached(game, config) && <p class="notice">Someone has reached the last A.S.T. space. The game is about to end.</p>}
+      {notice && <p class="notice">{notice}</p>}
       <p class="eyebrow">Turn {game.turn} · Phase {game.phase + 1} of {PHASES.length}</p>
       <h1>{phase.name}</h1>
       <p class="todo">{phase.todo}</p>
       {game.phase === MOVEMENT_PHASE && <p class="big">You move <b>{place}</b> of {order.length}</p>}
       {game.phase === 0 && player.cities > 0 && <p class="big"><b>{player.cities * 2}</b> tokens at the normal tax rate</p>}
-      {phase.name === "Trade Cards" && <p class="big"><b>{player.cities}</b> trade cards</p>}
+      {phase.name === "Trade Cards" && <p class="big"><b>{player.cities}</b> trade cards{block && ` from the ${block} block`}</p>}
 
       {!config.confirm[game.phase] ? (
         <p class="waiting">The host moves this phase on.</p>
