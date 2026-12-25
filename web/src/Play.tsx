@@ -6,6 +6,7 @@ import {
 } from "../../shared/game.ts";
 import { blocksOf } from "../../shared/setups.ts";
 import { ApiError, call, getSeat, setSeat, useAction, useGame, useWakeLock, type Seat } from "./api.ts";
+import { asset } from "./env.ts";
 import { canPush, isInstalled, isIos, turnOnPush } from "./push.ts";
 import { EmpireMap, mapBox } from "./EmpireMap.tsx";
 import { BlockSymbol, GameStatus, Marker, Problem, retryImage, Stepper } from "./ui.tsx";
@@ -47,7 +48,7 @@ export function Play({ code }: { code: string }) {
         {me.empire ? <Marker empire={me.empire} /> : <strong>{me.name}</strong>}
         <span>{me.empire && `${me.name} · `}Game {code}</span>
       </header>
-      {me.empire && <img class="portrait" src={`/graphics/empires/${me.empire}.webp`} alt="" onError={retryImage} />}
+      {me.empire && <img class="portrait" src={asset(`graphics/empires/${me.empire}.webp`)} alt="" onError={retryImage} />}
       {game.status === "finished" ? (
         <><h1>The game is over</h1><p>Count your victory points.</p></>
       ) : game.status === "playing" && player ? (
@@ -56,7 +57,7 @@ export function Play({ code }: { code: string }) {
         <WaitingRoom game={game} me={seat.id} busy={busy} act={act} />
       )}
       <Problem>{error}</Problem>
-      {game.status !== "finished" && <Alerts code={code} token={seat.token} />}
+      {game.status !== "finished" && !__TRIAL__ && <Alerts code={code} token={seat.token} />}
       {(game.status === "lobby" || game.status === "picking") && (
         <button class="link" disabled={busy} onClick={() => void act({ type: "leave" }).then((ok) => ok && keep(null))}>Leave this game</button>
       )}
@@ -94,7 +95,7 @@ function Join({ game, removed, onJoin }: { game: PublicGame; removed: boolean; o
     );
 
   // An iPhone keeps the installed app's data apart from Safari's, so people have to install before they join.
-  if (isIos && !isInstalled && !skipInstall)
+  if (!__TRIAL__ && isIos && !isInstalled && !skipInstall)
     return (
       <main class="page">
         <h1>Add this to your Home Screen</h1>

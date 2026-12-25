@@ -16,6 +16,12 @@ For some player counts there's no published setup. All the empires in your sets 
 
 The host can log in on several devices at once, such as the projector and their own phone.
 
+## Try it without a server
+
+The [trial version](https://nomalah.github.io/mega-empires-assistant/) on GitHub Pages runs a whole game inside one browser, with simulated players in the other seats. It has no server, so other people can't join, there are no notifications or host password, and a game stays in the browser that started it.
+
+GitHub Actions publishes it to the `gh-pages` branch after the tests pass on `main`. Build it yourself with `npm run build:pages`.
+
 ## Run it with Docker
 
 ```sh

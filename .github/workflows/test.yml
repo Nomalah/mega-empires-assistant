@@ -41,3 +41,28 @@ jobs:
           docker run -d --name app -p 8080:8080 -e HOST_PASSWORD=test -e PUBLIC_URL=https://example.com mega-empires
           curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8080/api/health || { docker logs app; exit 1; }
           curl --fail --silent --show-error --output /dev/null http://localhost:8080/graphics/map.webp
+
+  pages:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:pages
+      - name: Publish the trial version to the gh-pages branch
+        run: |
+          cp -r .git dist-pages/.git
+          cd dist-pages
+          touch .nojekyll
+          git checkout --orphan gh-pages
+          git add --all
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit --quiet --message "Trial version of $GITHUB_SHA"
+          git push --force origin gh-pages

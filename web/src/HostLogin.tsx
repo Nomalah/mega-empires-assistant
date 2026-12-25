@@ -1,7 +1,8 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { empiresIn, PHASES, SETS, type SetId } from "../../shared/data.ts";
 import type { Config } from "../../shared/game.ts";
 import { call, setHostToken, useAction } from "./api.ts";
+import { link } from "./env.ts";
 import { Problem } from "./ui.tsx";
 
 interface Summary {
@@ -15,7 +16,7 @@ interface Summary {
 
 function open(code: string, token: string) {
   setHostToken(code, token);
-  location.href = `/display/${code}`;
+  location.href = link(`/display/${code}`);
 }
 
 export function HostLogin() {
@@ -24,6 +25,17 @@ export function HostLogin() {
   const [creating, setCreating] = useState(false);
   const { busy, error, run } = useAction();
 
+  const logIn = () =>
+    run(async () => {
+      const result = await call<{ games: Summary[] }>("/host/login", { password });
+      setGames(result.games);
+      setCreating(result.games.length === 0);
+    });
+  useEffect(() => {
+    if (__TRIAL__) void logIn();
+  }, []);
+
+  if (!games && __TRIAL__) return <main class="page"><Problem>{error}</Problem></main>;
   if (!games)
     return (
       <main class="page">
@@ -32,11 +44,7 @@ export function HostLogin() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void run(async () => {
-              const result = await call<{ games: Summary[] }>("/host/login", { password });
-              setGames(result.games);
-              setCreating(result.games.length === 0);
-            });
+            void logIn();
           }}
         >
           <label>

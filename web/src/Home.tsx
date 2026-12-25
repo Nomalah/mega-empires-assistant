@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import { call, getLastGame, useAction } from "./api.ts";
 import { Problem } from "./ui.tsx";
+import { asset } from "./env.ts";
 
 export function Home() {
   const [code, setCode] = useState("");
@@ -8,7 +9,7 @@ export function Home() {
   const last = getLastGame();
   return (
     <main class="page">
-      <div class="cover"><img class="logo" src="/graphics/logo.webp" alt="Mega Empires" /></div>
+      <div class="cover"><img class="logo" src={asset("graphics/logo.webp")} alt="Mega Empires" /></div>
       <h1>Join a game</h1>
       <form
         onSubmit={(e) => {

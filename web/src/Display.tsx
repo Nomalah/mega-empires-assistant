@@ -4,15 +4,27 @@ import { ERAS, getEmpire, MAX_CITIES, PHASES, trackOf } from "../../shared/data.
 import { empireName, endNotice, eraAt, movementOrder, waitingFor, type PublicGame } from "../../shared/game.ts";
 import { blocksOf } from "../../shared/setups.ts";
 import { useGame, useWakeLock } from "./api.ts";
+import { asset, FRAMED, link } from "./env.ts";
 import { mapBox } from "./EmpireMap.tsx";
 import { HostButtons, HostMap, RejoinRequests, SetupNote, useHost, type HostAct } from "./HostPanel.tsx";
+import { SmallProjector } from "./Trial.tsx";
 import { Bar, BlockSymbol, GameStatus, Marker, Problem } from "./ui.tsx";
 
 export function Display({ code }: { code: string }) {
   const { game, online, missing } = useGame(code);
-  const { isHost, busy, error, act } = useHost(code);
+  const { isHost: hasToken, busy, error, act } = useHost(code);
+  const isHost = hasToken && !FRAMED;
+  const small = useSmallScreen();
   useWakeLock();
   if (missing || !game) return <GameStatus missing={missing} online={online} />;
+  if (__TRIAL__ && small && !FRAMED)
+    return (
+      <SmallProjector code={code}>
+        <Problem>{error}</Problem>
+        {isHost && <RejoinRequests game={game} busy={busy} act={act} />}
+        {isHost && <HostButtons game={game} busy={busy} act={act} />}
+      </SmallProjector>
+    );
   return (
     <div class="display">
       {game.status === "lobby" || game.status === "picking" ? <Lobby game={game} host={isHost ? { busy, act } : undefined} /> : <Board game={game} />}
@@ -23,7 +35,7 @@ export function Display({ code }: { code: string }) {
           {isHost && <RejoinRequests game={game} busy={busy} act={act} />}
           {isHost && (
             <>
-              <a class="button" href={`/host/${code}`}>Manage players</a>
+              <a class="button" href={link(`/host/${code}`)}>Manage players</a>
               <button onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())}>Full screen</button>
               <HostButtons game={game} busy={busy} act={act} />
             </>
@@ -34,26 +46,44 @@ export function Display({ code }: { code: string }) {
   );
 }
 
+function useSmallScreen() {
+  const query = "(max-width: 900px), (max-height: 500px)";
+  const [small, setSmall] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const list = matchMedia(query);
+    const follow = () => setSmall(list.matches);
+    list.addEventListener("change", follow);
+    return () => list.removeEventListener("change", follow);
+  }, []);
+  return small;
+}
+
 function Lobby({ game, host }: { game: PublicGame; host?: { busy: boolean; act: HostAct } }) {
-  const link = `${location.origin}/play/${game.code}`;
+  const address = `${location.origin}/play/${game.code}`;
   const qr = useMemo(() => {
     const q = qrcode(0, "M");
-    q.addData(link);
+    q.addData(address);
     q.make();
     return q.createDataURL(8, 16);
-  }, [link]);
-  const code = (
+  }, [address]);
+  const code = __TRIAL__ ? (
+    <section class="join">
+      <p>Trial game</p>
+      <p class="code">{game.code}</p>
+      <p class="quiet">With the server, phones join here with a code or QR.</p>
+    </section>
+  ) : (
     <section class="join">
       <p>Go to <strong>{location.host}</strong> and enter</p>
       <p class="code">{game.code}</p>
-      <img src={qr} alt={`QR code for ${link}`} />
+      <img src={qr} alt={`QR code for ${address}`} />
     </section>
   );
   if (game.status === "lobby")
     return (
       <div class="lobby">
         <div class="cover">
-          <img class="logo" src="/graphics/logo.webp" alt="Mega Empires" />
+          <img class="logo" src={asset("graphics/logo.webp")} alt="Mega Empires" />
           {code}
         </div>
         <section>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
 import type { PublicGame } from "../../shared/game.ts";
+import { localCall, localConnect } from "./local.ts";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -10,6 +11,7 @@ export class ApiError extends Error {
 }
 
 export async function call<T>(path: string, body?: unknown, retries = 0): Promise<T> {
+  if (__TRIAL__) return localCall<T>(path, body);
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
@@ -64,6 +66,19 @@ export function useGame(code: string, token?: string, onSignedOut?: () => void) 
     let watchdog: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
 
+    function receive(data: string) {
+      setOnline(true);
+      const message = JSON.parse(data);
+      if (message.signedOut) onSignedOut?.();
+      else if (!message.ping) setGame(message);
+    }
+
+    if (__TRIAL__) {
+      const connection = localConnect(code, token, receive);
+      if (!connection) setMissing(true);
+      return () => connection?.close();
+    }
+
     function connect() {
       clearTimeout(timer);
       const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?code=${code}`);
@@ -77,10 +92,7 @@ export function useGame(code: string, token?: string, onSignedOut?: () => void) 
       ws.onmessage = (event) => {
         if (socket !== ws) return;
         listen();
-        setOnline(true);
-        const message = JSON.parse(event.data);
-        if (message.signedOut) onSignedOut?.();
-        else if (!message.ping) setGame(message);
+        receive(event.data);
       };
       ws.onclose = () => {
         if (stopped || socket !== ws) return;

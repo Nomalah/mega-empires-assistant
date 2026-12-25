@@ -1,25 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { PushSubscription } from "web-push";
-import type { Config, GameState, Person } from "../shared/game.ts";
-
-export interface Member extends Person {
-  token: string;
-  subscriptions: PushSubscription[];
-  /** Token of another phone that asked to take this person's place. It only works once the host agrees. */
-  rejoinToken?: string;
-}
-
-export interface StoredGame {
-  code: string;
-  hostToken: string;
-  createdAt: number;
-  config: Config;
-  state: GameState;
-  /** Earlier states, newest last, so the host can go back. */
-  history: GameState[];
-  members: Member[];
-}
+import type { StoredGame } from "../shared/service.ts";
 
 /** Keeps games in memory and writes each one to its own JSON file. */
 export class Store {

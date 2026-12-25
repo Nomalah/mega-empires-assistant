@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { getEmpire, markerNumber } from "../../shared/data.ts";
 import type { Block } from "../../shared/setups.ts";
+import { asset, link } from "./env.ts";
 
 /** Asks for a picture again if the server was away when the page first needed it. */
 export function retryImage(event: Event) {
@@ -13,7 +14,7 @@ export function retryImage(event: Event) {
 }
 
 export const Swatch = ({ empire }: { empire: string }) => (
-  <img class="swatch" src={`/graphics/tokens/${empire}.webp`} style={{ background: getEmpire(empire).color }} alt="" onError={retryImage} />
+  <img class="swatch" src={asset(`graphics/tokens/${empire}.webp`)} style={{ background: getEmpire(empire).color }} alt="" onError={retryImage} />
 );
 
 /** The game prints even numbers in white and odd ones in black. */
@@ -79,7 +80,7 @@ export function GameStatus({ missing, online }: { missing: boolean; online: bool
       <main class="page">
         <h1>No game with that code</h1>
         <p>Check the code on the projector and try again.</p>
-        <a class="button" href="/">Enter a code</a>
+        <a class="button" href={link("/")}>Enter a code</a>
       </main>
     );
   return <main class="page"><p>{online ? "Loading the game…" : "Can't reach the server. Trying again…"}</p></main>;

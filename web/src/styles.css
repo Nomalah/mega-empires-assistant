@@ -72,7 +72,7 @@ input[type="checkbox"], input[type="radio"] { min-height: 0; width: 1.35rem; hei
 .offline { background: var(--bad); color: #2c0d04; padding: 0.4rem 0.8rem; border-radius: 6px; font-weight: 700; }
 
 /* Phone and host pages */
-.page { max-width: 30rem; margin: 0 auto; padding: 1.5rem 1.25rem calc(2rem + env(safe-area-inset-bottom)); display: grid; gap: 1.1rem; }
+.page { max-width: 30rem; margin: 0 auto; padding: 1.5rem 1.25rem calc(2rem + env(safe-area-inset-bottom)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
 .page.wide { max-width: 62rem; }
 .page form, .stack { display: grid; gap: 1rem; }
 .page label:not(.check) { display: grid; gap: 0.3rem; }
@@ -127,7 +127,7 @@ td.row { flex-wrap: nowrap; min-height: 56px; }
 @media (max-height: 700px) { .portrait { max-height: 4.5rem; } }
 
 /* Projector. Sizes follow the window so 30 rows always fit. */
-.display { height: 100dvh; display: grid; grid-template-rows: 1fr auto; overflow: hidden; font-size: 2vh; }
+.display { height: calc(100dvh - var(--bar, 0px)); display: grid; grid-template-rows: 1fr auto; overflow: hidden; font-size: 2vh; }
 .display .notice { padding: 1vh 1vw; font-size: 2.2vh; box-shadow: 0 0 0 0.3vh var(--gold); }
 /* Over the board, because making room for it would push rows off the screen. */
 .display .rejoins { position: fixed; top: 1vh; left: 50%; translate: -50%; z-index: 1; max-width: 90vw; }
@@ -163,7 +163,7 @@ td.row { flex-wrap: nowrap; min-height: 56px; }
 .picking.beside .picking-side { display: grid; gap: 2vh; align-content: start; }
 
 .board {
-  --row: min(calc((100dvh - 27vh) / var(--rows)), 5.4vh);
+  --row: min(calc((100dvh - var(--bar, 0px) - 27vh) / var(--rows)), 5.4vh);
   min-height: 0; display: grid; gap: 1.4vh 1.6vw; padding: 1.6vh 1.5vw;
   grid-template: "head head head" auto "final final final" auto "ast census cities" minmax(0, 1fr) / minmax(0, 11fr) minmax(0, 4fr) minmax(0, 6fr);
 }
@@ -217,3 +217,15 @@ td.row { flex-wrap: nowrap; min-height: 56px; }
 .cities .blocks > .block-names { flex: none; min-height: 0; border-top: 0; font-weight: 700; font-size: min(2.3vh, 1.3vw); }
 .cities .block-names dd { display: flex; align-items: center; gap: 0.4vw; white-space: nowrap; }
 :is(.era-4, .era-5).era { font-size: 1.35vh; line-height: 1.4vh; white-space: normal; }
+
+/* Trial version on GitHub Pages */
+body { padding-bottom: var(--bar, 0px); }
+.trial { position: fixed; inset: auto 0 0; z-index: 20; display: grid; gap: 0.5rem; padding: 0.5rem max(0.75rem, env(safe-area-inset-left)) calc(0.5rem + env(safe-area-inset-bottom)); background: #0b1716; border-top: 1px solid var(--line); }
+.trial form.row { margin: 0; justify-content: center; }
+.trial .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.3rem; max-width: 34rem; width: 100%; margin: 0 auto; }
+.trial .tabs a { min-height: 44px; display: grid; place-items: center; text-decoration: none; color: inherit; border-radius: 6px; }
+.trial .tabs a[aria-current] { background: var(--gold); color: #10211f; font-weight: 700; }
+.small-projector { display: grid; gap: 0.8rem; padding: 0.75rem; justify-items: center; }
+.small-projector .screen { width: min(100%, calc((100dvh - var(--bar, 0px) - 1.5rem) * 16 / 9)); overflow: hidden; border: 1px solid var(--line); }
+.small-projector iframe { border: 0; transform-origin: 0 0; display: block; pointer-events: none; }
+.small-projector .row { justify-content: center; }

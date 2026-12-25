@@ -3,6 +3,7 @@ import { empiresIn, ERAS, MAX_CITIES, MAX_TOKENS, PHASES, SETS } from "../../sha
 import { empireName, eraAt, lastSpace, mustGoBack, nextRequirement, waitingFor, type Player, type PublicGame } from "../../shared/game.ts";
 import { call, getHostToken, useAction, useGame } from "./api.ts";
 import { setupFor } from "../../shared/setups.ts";
+import { link } from "./env.ts";
 import { EmpireMap } from "./EmpireMap.tsx";
 import { Bar, GameStatus, Problem } from "./ui.tsx";
 
@@ -31,7 +32,7 @@ export function HostButtons({ game, busy, act }: { game: PublicGame; busy: boole
   return (
     <>
       {game.canGoBack && <button disabled={busy} onClick={() => void act({ type: "back" })}>Go back a phase</button>}
-      {waiting > 0 && <button disabled={busy} onClick={() => void act({ type: "nudge" })}>Remind {waiting}</button>}
+      {waiting > 0 && !__TRIAL__ && <button disabled={busy} onClick={() => void act({ type: "nudge" })}>Remind {waiting}</button>}
       {game.status === "playing" && (
         <button class={waiting ? "" : "primary"} disabled={busy} onClick={() => void act({ type: "next", ...at })}>
           {waiting ? `Go on without ${waiting}` : "Next phase"}
@@ -98,7 +99,7 @@ export function HostPanel({ code }: { code: string }) {
   const [name, setName] = useState("");
   const [ending, setEnding] = useState(false);
   if (!isHost)
-    return <main class="page"><h1>Log in as the host</h1><a class="button" href="/host">Log in</a></main>;
+    return <main class="page"><h1>Log in as the host</h1><a class="button" href={link("/host")}>Log in</a></main>;
   if (missing || !game) return <GameStatus missing={missing} online={online} />;
   const open = game.status === "lobby" ? [] : game.status === "picking" ? game.config.empires : game.players.map((p) => p.empire);
 
@@ -107,7 +108,7 @@ export function HostPanel({ code }: { code: string }) {
       {!online && <p class="offline" role="status">Connection lost. Trying again…</p>}
       <h1>Game {code}</h1>
       <p>{game.status === "playing" ? `Turn ${game.turn}, ${PHASES[game.phase]!.name}` : game.status === "lobby" ? "Waiting room" : game.status === "picking" ? "Choosing empires" : "Finished"}</p>
-      <div class="row"><HostButtons game={game} busy={busy} act={act} /><a class="button" href={`/display/${code}`}>Projector view</a></div>
+      <div class="row"><HostButtons game={game} busy={busy} act={act} /><a class="button" href={link(`/display/${code}`)}>Projector view</a></div>
       <Problem>{error}</Problem>
       <RejoinRequests game={game} busy={busy} act={act} />
 
@@ -168,7 +169,7 @@ export function HostPanel({ code }: { code: string }) {
             <li key={person.id}>
               <span>
                 {person.name}
-                <small>{person.online ? "App open" : person.push ? "App closed, gets notifications" : "App closed, no notifications"}</small>
+                {!__TRIAL__ && <small>{person.online ? "App open" : person.push ? "App closed, gets notifications" : "App closed, no notifications"}</small>}
               </span>
               {game.status !== "lobby" && <select
                 aria-label={`Empire for ${person.name}`}

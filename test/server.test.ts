@@ -8,7 +8,7 @@ import { WebSocket } from "ws";
 import { EMPIRES, PHASES, SETS } from "../shared/data.ts";
 import type { PublicGame } from "../shared/game.ts";
 import { createApp } from "../server/app.ts";
-import type { PushMessage } from "../server/push.ts";
+import type { PushMessage } from "../shared/push.ts";
 
 const dataDir = mkdtempSync(join(tmpdir(), "mega-"));
 const pushes: { endpoint: string; message: PushMessage }[] = [];

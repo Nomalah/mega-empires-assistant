@@ -3,12 +3,17 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
+  "sideEffects": [
+    "**/*.css",
+    "**/main.tsx"
+  ],
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:pages": "tsc && vite build --mode pages",
     "start": "node server/main.ts",
     "test": "node --test test/*.test.ts"
   },
