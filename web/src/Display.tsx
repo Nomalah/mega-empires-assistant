@@ -72,9 +72,9 @@ function Lobby({ game }: { game: PublicGame }) {
           <img class="logo" src={asset("graphics/logo.webp")} alt="Mega Empires" />
           {code}
         </div>
-        <section>
+        <section class="sheet">
           <h1>Waiting room</h1>
-          <p>{game.people.length} here</p>
+          <p class="quiet">{game.people.length} here</p>
           <ul class="joined">{game.people.map((p) => <li key={p.id}>{p.name}</li>)}</ul>
         </section>
       </div>
@@ -87,7 +87,7 @@ function Lobby({ game }: { game: PublicGame }) {
     <div class={`picking ${layout}`}>
       <div class="picking-side">
         {code}
-        <section>
+        <section class="sheet">
           <h1>Pick your empire</h1>
           <p>{choosing.length === 0 ? "Everyone has picked." : "Still choosing:"}</p>
           <ul class="names">{choosing.map((p) => <li key={p.id}>{p.name}</li>)}</ul>
@@ -138,6 +138,9 @@ interface PanelProps {
   names: Map<string | null, string>;
 }
 
+/** The year at each space after Start, as printed on the board. */
+const HISTORY = ["7000", "6000", "5000", "4300", "3300", "2700", "2000", "1800", "1700", "1500", "1400", "1300", "1200", "800", "0", "400 AD"];
+
 /** Where each age's note starts and how wide it is, in spaces after Start. Notes alternate between two heights. */
 const NOTES = [[0.9, 4.2], [4.4, 4.1], [7.4, 4.2], [8.7, 3.9], [12.3, 3.6], [12.8, 3.1]] as const;
 
@@ -150,7 +153,9 @@ function Succession({ game, names }: PanelProps) {
   return (
     <section class="ast" style={{ "--spaces": last }}>
       <h2>Archaeological Succession Timeline</h2>
+      <div class="track history"><span>History: 8000 BC</span>{spaces.map((s) => <b key={s}>{s === 1 ? "➝" : HISTORY[s - 2]}</b>)}</div>
       <div class="ages">
+        <figure><img src={asset("graphics/textures/scene.webp")} alt="" /><figcaption>{config.expert ? "Expert" : "Basic"} version</figcaption></figure>
         {ERAS.map((era, i) => {
           const need = config.expert ? era.expert : era.basic;
           const from = Math.max(2, starts[i]!);
@@ -206,7 +211,7 @@ function CityCount({ game, names }: PanelProps) {
   const across = [1, 2, 3, 4].reduce((best, n) => (size(n) > size(best) ? n : best));
   return (
     <section class={`cities ${across > 1 ? "small" : ""}`} style={{ "--across": across, "--down": Math.ceil(most / across), "--rows": rows.length }}>
-      <h2>City Count</h2>
+      <h2 class="arrows">City Count</h2>
       <div class="count">
         <span />{columns.map((n) => <b key={n}>{n}</b>)}
         {rows.map((block) => (

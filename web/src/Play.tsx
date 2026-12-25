@@ -42,11 +42,12 @@ export function Play({ code }: { code: string }) {
   const player = game.players.find((p) => p.empire === me.empire);
 
   return (
-    <main class="page play">
+    <main class="page play mat" style={me.empire ? { "--color": getEmpire(me.empire).color } : undefined}>
       {!online && <p class="offline" role="status">Connection lost. Trying again…</p>}
       <header class="who">
-        {me.empire ? <Marker empire={me.empire} /> : <strong>{me.name}</strong>}
-        <span>{me.empire && `${me.name} · `}Game {code}</span>
+        {me.empire && <Marker empire={me.empire} />}
+        <strong>{me.empire ? empireName(me.empire) : me.name}</strong>
+        <span>{me.empire && me.name}<br />{code}</span>
       </header>
       {me.empire && <img class="portrait" src={asset(`graphics/empires/${me.empire}.webp`)} alt="" onError={retryImage} />}
       {game.status === "finished" ? (
@@ -232,7 +233,8 @@ function Turn({ game, player, busy, act }: { game: PublicGame; player: Player; b
   return (
     <>
       {notice && <p class="notice">{notice}</p>}
-      <p class="eyebrow">Turn {game.turn} · Phase {game.phase + 1} of {PHASES.length}</p>
+      <section class="sheet">
+      <p class="tab">Turn {game.turn} · Phase {game.phase + 1}</p>
       <h1>{phase.name}</h1>
       <p class="todo">{phase.todo}</p>
       {game.phase === MOVEMENT_PHASE && <p class="big">You move <b>{place}</b> of {order.length}</p>}
@@ -274,10 +276,12 @@ function Turn({ game, player, busy, act }: { game: PublicGame; player: Player; b
         </form>
       )}
 
+      </section>
+
       <dl class="facts">
         <div><dt>Population</dt><dd>{player.census ?? "–"}</dd></div>
         <div><dt>Cities</dt><dd>{player.cities}</dd></div>
-        <div><dt>A.S.T.</dt><dd>{ERAS[eraAt(player.empire, player.ast, config)]!.short}</dd></div>
+        <div class="era"><dt>A.S.T.</dt><dd>{ERAS[eraAt(player.empire, player.ast, config)]!.short}</dd></div>
       </dl>
       <label class="check">
         <input type="checkbox" checked={player.military} disabled={busy} onChange={(e) => void act({ type: "military", on: e.currentTarget.checked })} />

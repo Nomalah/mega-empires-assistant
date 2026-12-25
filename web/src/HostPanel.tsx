@@ -115,7 +115,7 @@ export function HostPanel({ code }: { code: string }) {
       <Problem>{error}</Problem>
       <RejoinRequests game={game} busy={busy} act={act} />
       <div class="host-body">
-        <section>
+        <section class="sheet">
           {game.players.length > 0 ? (
             <div class="scroll">
               <table>
@@ -159,7 +159,7 @@ function People({ game, busy, act }: { game: PublicGame; busy: boolean; act: Hos
   const [ending, setEnding] = useState(false);
   const open = game.status === "picking" ? game.config.empires : game.players.map((p) => p.empire);
   return (
-    <aside>
+    <aside class="sheet">
       <h2>Players ({game.people.length})</h2>
       <ul class="list">
         {game.people.map((person) => (
@@ -223,7 +223,7 @@ function EmpireRow({ game, p, player, busy, act }: { game: PublicGame; p: Player
       <td>{number("cities", MAX_CITIES)}</td>
       <td>{number("ast", lastSpace(p.empire, config), 1)} <small>{ERAS[eraAt(p.empire, p.ast, config)]!.short}</small></td>
       <td><input type="checkbox" aria-label={`${name} holds Military`} checked={p.military} onChange={(e) => void act({ type: "edit", empire: p.empire, patch: { military: e.currentTarget.checked } })} /></td>
-      <td class="row">
+      <td><div class="row">
         {p.confirmed || !waiting ? "" : input === "ast" ? (
           mustGoBack(p, config) ? <button disabled={busy} onClick={() => confirm({ choice: "back" })}>Back</button> : (
             <>
@@ -234,7 +234,7 @@ function EmpireRow({ game, p, player, busy, act }: { game: PublicGame; p: Player
         ) : (
           <button disabled={busy} onClick={() => confirm(input === "census" ? { value: p.census ?? 0 } : input === "cities" ? { value: p.cities } : {})}>Confirm</button>
         )}
-      </td>
+      </div></td>
     </tr>
   );
 }

@@ -106,7 +106,7 @@ function Setup({ password }: { password: string }) {
   return (
     <main class="page wide">
       <h1>Set up a game</h1>
-      <form class="setup"
+      <form class="setup sheet"
         onSubmit={(e) => {
           e.preventDefault();
           void run(() => openGame(() => call("/host/games", { password, config: { ...rules, sets } })));
