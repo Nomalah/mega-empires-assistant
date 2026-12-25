@@ -1,0 +1,163 @@
+import qrcode from "qrcode-generator";
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { ERAS, MAX_CITIES, PHASES } from "../../shared/data.ts";
+import { empireName, eraAt, finalReached, lastSpace, movementOrder, waitingFor, type PublicGame } from "../../shared/game.ts";
+import { useGame, useWakeLock } from "./api.ts";
+import { HostButtons, useHost } from "./HostPanel.tsx";
+import { empireColor, GameStatus, Problem, Swatch } from "./ui.tsx";
+
+export function Display({ code }: { code: string }) {
+  const { game, online, missing } = useGame(code);
+  const { isHost, busy, error, act } = useHost(code);
+  useWakeLock();
+  if (missing || !game) return <GameStatus missing={missing} online={online} />;
+  return (
+    <div class="display">
+      {game.status === "lobby" ? <Lobby game={game} /> : <Board game={game} />}
+      {(isHost || !online) && (
+        <footer>
+          {!online && <span class="offline" role="status">Connection lost. Trying again…</span>}
+          <Problem>{error}</Problem>
+          {isHost && (
+            <>
+              <a class="button" href={`/host/${code}`}>Manage players</a>
+              <button onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())}>Full screen</button>
+              <HostButtons game={game} busy={busy} act={act} />
+            </>
+          )}
+        </footer>
+      )}
+    </div>
+  );
+}
+
+function Lobby({ game }: { game: PublicGame }) {
+  const link = `${location.origin}/play/${game.code}`;
+  const qr = useMemo(() => {
+    const q = qrcode(0, "M");
+    q.addData(link);
+    q.make();
+    return q.createDataURL(8, 16);
+  }, [link]);
+  const picked = game.people.filter((p) => p.empire).length;
+  return (
+    <div class="lobby">
+      <section class="join">
+        <p>Go to <strong>{location.host}</strong> and enter</p>
+        <p class="code">{game.code}</p>
+        <img src={qr} alt={`QR code for ${link}`} />
+      </section>
+      <section>
+        <h1>Waiting room</h1>
+        <p>{game.people.length === 0 ? "Nobody has joined yet." : `${game.people.length} joined, ${picked} with an empire`}</p>
+        <ul class="joined">
+          {game.people.map((p) => (
+            <li key={p.id}>
+              {p.empire ? <Swatch empire={p.empire} /> : <span class="swatch empty" />}
+              <span>{p.name}<small>{p.empire ? empireName(p.empire) : "Choosing"}</small></span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+function Board({ game }: { game: PublicGame }) {
+  const { config, players } = game;
+  const waiting = waitingFor(game, config);
+  const last = lastSpace(config);
+  const spaces = Array.from({ length: last + 1 }, (_, i) => i);
+  const order = movementOrder(players);
+  const topCities = Math.max(5, ...players.map((p) => p.cities));
+  const cityRows = Array.from({ length: Math.min(topCities, MAX_CITIES) + 1 }, (_, i) => i).reverse();
+  const phase = PHASES[game.phase]!;
+
+  return (
+    <div class="board" style={{ "--rows": players.length }}>
+      <header>
+        <div class="turn">Turn <b>{game.turn}</b></div>
+        <div class="now">
+          <h1>{game.status === "finished" ? "Game over" : phase.name}</h1>
+          <p>
+            {game.status === "finished" ? "Count your victory points."
+              : !config.confirm[game.phase] ? phase.todo
+              : waiting.length === 0 ? "Everyone has confirmed."
+              : waiting.length <= 6 ? `Waiting for ${waiting.map((p) => empireName(p.empire)).join(", ")}`
+              : `${players.length - waiting.length} of ${players.length} have confirmed`}
+          </p>
+        </div>
+        <ol class="phases" aria-label="Phases">
+          {PHASES.map((p, i) => <li key={p.name} class={i === game.phase ? "current" : i < game.phase ? "past" : ""} aria-current={i === game.phase ? "step" : undefined}>{i + 1}</li>)}
+        </ol>
+        <Clock since={game.phaseStartedAt} />
+      </header>
+      {finalReached(game, config) && game.status === "playing" && <p class="final">The last A.S.T. space has been reached</p>}
+
+      <section class="ast">
+        <h2>A.S.T.</h2>
+        <div class="grid" style={{ "--spaces": last }}>
+          <div class="grid-row eras">
+            <span />
+            <span />
+            {ERAS.map((era, i) => {
+              const from = config.eraStarts[i]!;
+              const to = config.eraStarts[i + 1] ?? last + 1;
+              return <span key={era.name} class={`era era-${i}`} style={{ gridColumn: `span ${to - from}` }} title={era.name}>{era.short}</span>;
+            })}
+          </div>
+          {players.map((p) => (
+            <div class="grid-row" key={p.empire}>
+              <span class={`name ${waiting.includes(p) ? "late" : ""}`}>
+                <Swatch empire={p.empire} />
+                <span>{empireName(p.empire)}</span>
+                <i>{p.confirmed ? "✓" : ""}</i>
+              </span>
+              {spaces.map((s) => (
+                <span key={s} class={`cell ${s ? `era-${eraAt(s, config)}` : "start"}`}>
+                  {s === p.ast && <b style={{ background: empireColor(p.empire) }} />}
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section class="census">
+        <h2>Census <small>movement order</small></h2>
+        <ol>
+          {order.map((p) => (
+            <li key={p.empire}>
+              <Swatch empire={p.empire} />
+              <span>{empireName(p.empire)}{p.military && <small> Military</small>}</span>
+              <b>{p.census ?? "–"}</b>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <section class="cities">
+        <h2>Cities</h2>
+        <dl>
+          {cityRows.map((n) => (
+            <div key={n}>
+              <dt>{n}</dt>
+              <dd>{players.filter((p) => p.cities === n).map((p) => <span key={p.empire}><Swatch empire={p.empire} />{empireName(p.empire)}</span>)}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    </div>
+  );
+}
+
+function Clock({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - since) / 1000));
+  const minutes = Math.floor(seconds / 60);
+  return <time class="clock" title="Time in this phase">{minutes}:{String(seconds % 60).padStart(2, "0")}</time>;
+}

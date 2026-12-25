@@ -1,0 +1,14 @@
+services:
+  mega-empires:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      HOST_PASSWORD: ${HOST_PASSWORD:?Set HOST_PASSWORD in .env}
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in .env}
+    volumes:
+      - data:/data
+
+volumes:
+  data:
