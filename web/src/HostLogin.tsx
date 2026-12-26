@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { empiresIn, PHASES, SETS, type SetId } from "../../shared/data.ts";
-import { DEFAULT_TRADE_MINUTES, MAX_TRADE_MINUTES, TRADE_CARDS_PHASE, TRADE_PHASE, type Config } from "../../shared/game.ts";
+import { DEFAULT_TRADE_MINUTES, MAX_TRADE_MINUTES, RESOLUTION_PHASE, TRADE_CARDS_PHASE, TRADE_PHASE, type Config } from "../../shared/game.ts";
 import { call, getHostName, setHostName, setHostToken, useAction } from "./api.ts";
 import { isPhone, link, PROJECTOR_TAB } from "./env.ts";
 import { Problem } from "./ui.tsx";
@@ -103,6 +103,7 @@ function Setup({ password }: { password: string }) {
     movement: "together",
     autoAdvance: true,
     skipWithoutCities: true,
+    moments: true,
     tradeMinutes: DEFAULT_TRADE_MINUTES,
   });
   const { busy, error, run } = useAction();
@@ -152,6 +153,14 @@ function Setup({ password }: { password: string }) {
           </label>
         </fieldset>
 
+        <fieldset>
+          <legend>Projector</legend>
+          <label class="check">
+            <input type="checkbox" checked={rules.moments} onChange={() => setRules({ ...rules, moments: !rules.moments })} />
+            Show new ages and major calamities large, with sound
+          </label>
+        </fieldset>
+
         <fieldset class="all">
           <legend>Phases players confirm</legend>
           <label class="check">
@@ -163,15 +172,15 @@ function Setup({ password }: { password: string }) {
             Skip phases 6 to 12 while nobody has a city
           </label>
           <div class="columns">
-            {PHASES.map((p, i) => i !== TRADE_PHASE && (
+            {PHASES.map((p, i) => i !== TRADE_PHASE && i !== RESOLUTION_PHASE && (
               <label class="check" key={p.name}>
                 <input
                   type="checkbox"
                   checked={rules.confirm[i]}
-                  disabled={!!p.input}
+                  disabled={!!p.input && p.input !== "calamities"}
                   onChange={() => setRules({ ...rules, confirm: rules.confirm.with(i, !rules.confirm[i]) })}
                 />
-                {i + 1}. {i === TRADE_CARDS_PHASE ? "Buying trade cards" : p.name}
+                {i + 1}. {i === TRADE_CARDS_PHASE ? "Buying trade cards" : p.input === "calamities" ? "Calamities, with a guide in phase 9" : p.name}
               </label>
             ))}
           </div>

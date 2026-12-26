@@ -2,14 +2,18 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { ERAS, getEmpire, MAX_CITIES, MAX_TOKENS, PHASES } from "../../shared/data.ts";
 import {
   astCities, cardLines, empireName, endNotice, eraAt, isAutomatic, isBuying, movementOrder, MOVEMENT_PHASE, needsConfirm, nextRequirement, phaseTitle, taxOutlook, todo,
-  TAX_PHASE, TRADE_CARDS_PHASE, waitingFor, type AstChoice, type Player, type PublicGame,
+  ABILITIES_PHASE, ADVANCES_PHASE, progressOrder, SELECTION_PHASE, RESOLUTION_PHASE, TAX_PHASE, TRADE_CARDS_PHASE, waitingFor, type AstChoice, type Player, type PublicGame,
 } from "../../shared/game.ts";
+import { currentCalamity, currentRevolt, familyOf, isEventStep } from "../../shared/resolution.ts";
 import { blocksOf } from "../../shared/setups.ts";
 import { ApiError, call, getSeat, setSeat, useAction, useGame, useWakeLock, type Seat } from "./api.ts";
 import { asset } from "./env.ts";
 import { canPush, isInstalled, isIos, turnOnPush } from "./push.ts";
 import { EmpireMap, mapBox } from "./EmpireMap.tsx";
-import { TradeTimer } from "./Timer.tsx";
+import { EventTurn, KeptCalamities, namer, plural, SelectCalamities } from "./Events.tsx";
+import { PlayerRecap } from "./Recap.tsx";
+import { RulesButton } from "./Rules.tsx";
+import { BreakTimer, TradeTimer } from "./Timer.tsx";
 import { BlockSymbol, GameStatus, Marker, Problem, retryImage, Stepper, Steps } from "./ui.tsx";
 
 export function Play({ code }: { code: string }) {
@@ -61,7 +65,9 @@ export function Play({ code }: { code: string }) {
       )}
       {me.empire && <img class="portrait" src={asset(`graphics/empires/${me.empire}.webp`)} alt="" onError={retryImage} />}
       {game.status === "finished" ? (
-        <><h1>The game is over</h1><p>Count your victory points.</p></>
+        <PlayerRecap game={game} empire={player?.empire} />
+      ) : game.break ? (
+        <section class="sheet"><h1>Break</h1><BreakTimer game={game} onEnd={() => navigator.vibrate?.([400, 200, 400])} /></section>
       ) : game.status === "playing" && player ? (
         <Turn key={`${game.turn}-${game.phase}-${game.step}`} game={game} player={player} busy={busy} act={act} />
       ) : (
@@ -231,12 +237,15 @@ function Turn({ game, player, busy, act }: { game: PublicGame; player: Player; b
   const block = blocksOf(game.players.map((p) => p.empire)).get(player.empire);
   const buying = isBuying(game);
   const title = phaseTitle(game);
-  const nameOf = (p: Player) => {
-    const name = game.people.find((x) => x.empire === p.empire)?.name;
-    return name ? `${name} (${empireName(p.empire)})` : empireName(p.empire);
-  };
+  const nameOfEmpire = namer(game);
+  const nameOf = (p: Player) => nameOfEmpire(p.empire);
+  const family = familyOf(game, player.empire);
+  const far = family === "far";
+  const events = isEventStep(game);
+  const byProgress = game.phase === ABILITIES_PHASE || game.phase === ADVANCES_PHASE;
   const line = cardLines(game).find((l) => l.includes(player)) ?? [];
   const inLine = line.indexOf(player);
+  const myRevolt = game.revolts?.find((r) => r.empire === player.empire);
   const wasMyTurn = useRef(false);
   useWakeLock();
   useEffect(() => {
@@ -253,13 +262,15 @@ function Turn({ game, player, busy, act }: { game: PublicGame; player: Player; b
       {notice && <p class="notice">{notice}</p>}
       <section class="sheet">
       <p class="tab">Turn {game.turn} · Phase {title.number}</p>
-      <h1>{title.name}</h1>
-      <Steps game={game} />
+      <RulesButton game={game} families={[family]} />
+      <h1>{currentCalamity(game)?.name ?? title.name}</h1>
+      {game.step !== "major" && <Steps game={game} />}
       {game.phase === TRADE_CARDS_PHASE && <p class="hold">Don't trade yet. Trading starts in the next phase.</p>}
       {game.tradeEndsAt !== undefined && <TradeTimer game={game} onEnd={() => navigator.vibrate?.([400, 200, 400, 200, 400])} />}
-      {game.phase !== TAX_PHASE && game.step !== "deal" && phase.input !== "ast" && <p class="todo">{todo(game)}</p>}
+      {game.phase !== TAX_PHASE && game.step !== "deal" && !events && phase.input !== "ast" && (phase.input !== "calamities" || player.confirmed) && <p class="todo">{todo(game)}</p>}
       {game.phase === MOVEMENT_PHASE && <p class="big">You move <b>{place}</b> of {order.length}</p>}
-      {game.phase === TAX_PHASE && player.cities > 0 && <Tax player={player} />}
+      {byProgress && <p>You're number <strong>{progressOrder(game.players).indexOf(player) + 1}</strong> of {order.length} in A.S.T. order, if the order matters.</p>}
+      {game.phase === TAX_PHASE && !events && player.cities > 0 && <Tax player={player} far={far} busy={busy} confirm={confirm} />}
       {game.step === "deal" && (
         player.cities === 0 ? <p>You have no cities, so you get no trade cards.</p>
           : <p class="big"><b>{player.cities}</b> trade {player.cities === 1 ? "card" : "cards"}{block && <> from the <BlockSymbol block={block} /> {block} block</>}</p>
@@ -272,7 +283,15 @@ function Turn({ game, player, busy, act }: { game: PublicGame; player: Player; b
         </p>
       )}
 
-      {!needsConfirm(game, config) ? (
+      {events ? (
+        <EventTurn
+          key={currentCalamity(game)?.id ?? currentRevolt(game)?.empire}
+          game={game} player={player} busy={busy} nameOf={nameOfEmpire} confirm={confirm}
+          setCities={(value) => void act({ type: "cities", value })}
+        />
+      ) : game.step === "deal" ? (
+        player.cities > 0 && <p class="waiting">{player.confirmed ? "You have your cards. " : ""}{waiting.length > 0 ? `Dealing now: ${waiting.map(nameOf).join(", ")}.` : "Everyone has their cards."}</p>
+      ) : !needsConfirm(game, config) ? (
         game.tradeEndsAt === undefined && <p class="waiting">The host moves this phase on.</p>
       ) : player.confirmed ? (
         <div class="done">
@@ -285,12 +304,16 @@ function Turn({ game, player, busy, act }: { game: PublicGame; player: Player; b
             </strong></p>
           )}
           {game.phase === TAX_PHASE && player.cities === 0 && <p><strong>You have no cities, so you have no tax to collect.</strong> There's nothing for you to do.</p>}
+          {game.phase === TAX_PHASE && myRevolt && <p><strong>Tax revolt: {plural(myRevolt.cities, "city", "cities")}.</strong> The app finds out who takes over once everyone has paid.</p>}
+          {game.phase === SELECTION_PHASE && <KeptCalamities game={game} player={player} />}
           <p>{phase.input !== "ast" && !isAutomatic(game, config, player) && <strong>You're done. </strong>}{waiting.length > 0 && `Waiting for ${others}.`}</p>
-          {!isAutomatic(game, config, player) && <button disabled={busy} onClick={() => void act({ type: "unconfirm" })}>Change my answer</button>}
+          {!isAutomatic(game, config, player) && !game.discards?.length && <button disabled={busy} onClick={() => void act({ type: "unconfirm" })}>Change my answer</button>}
         </div>
       ) : !myTurn ? (
         <p class="waiting">{nameOf(waiting.find((p) => line.includes(p)) ?? waiting[0]!)} is {buying ? "buying" : "moving"}. You'll be told when it's your turn.</p>
-      ) : phase.input === "ast" ? (
+      ) : game.phase === SELECTION_PHASE ? (
+        <SelectCalamities game={game} player={player} busy={busy} nameOf={nameOfEmpire} confirm={confirm} />
+      ) : game.phase === TAX_PHASE ? null : phase.input === "ast" ? (
         <div class="stack">
           <p>You have enough cities to enter the {need.era.name}. Do you also have <strong>{need.also}</strong>?</p>
           <button class="primary" disabled={busy} onClick={() => choose("advance")}>Yes, move me forward</button>
@@ -313,25 +336,37 @@ function Turn({ game, player, busy, act }: { game: PublicGame; player: Player; b
         <div><dt>Cities</dt><dd>{player.cities}</dd></div>
         <div class="era"><dt>A.S.T.</dt><dd>{ERAS[eraAt(player.empire, player.ast, config)]!.short}</dd></div>
       </dl>
-      <div class="owned">
+      {game.phase !== RESOLUTION_PHASE && <div class="owned">
         <label class="check">
           <input type="checkbox" checked={player.military} disabled={busy} onChange={(e) => void act({ type: "military", on: e.currentTarget.checked })} />
-          <span>Military<small>I move last</small></span>
+          <span>{far ? "Military Strategy" : "Military"}<small>I move last</small></span>
         </label>
         <label class="check">
           <input type="checkbox" checked={!!player.wonder} disabled={busy} onChange={(e) => void act({ type: "wonder", on: e.currentTarget.checked })} />
-          <span>Wonder of the World<small>One more city on the A.S.T.</small></span>
+          <span>{far ? "The Pinnacle Temple" : "Wonder of the World"}<small>One more city on the A.S.T.</small></span>
         </label>
-      </div>
+      </div>}
     </>
   );
 }
 
 /** The tax to pay, with a warning about a tax revolt. The app doesn't know the stock, so the player can enter it. */
-function Tax({ player }: { player: Player }) {
+function Tax({ player, far, busy, confirm }: { player: Player; far: boolean; busy: boolean; confirm: (answer?: object) => void }) {
+  const [lost, setLost] = useState<number | null>(null);
   const [stock, setStock] = useState<number | null>(null);
   const { due, risk, revolting } = taxOutlook(player, stock);
-  const cities = (n: number) => `${n} ${n === 1 ? "city" : "cities"}`;
+  const cities = (n: number) => plural(n, "city", "cities");
+  if (player.confirmed) return null;
+  if (lost !== null)
+    return (
+      <form class="stack" onSubmit={(e) => { e.preventDefault(); confirm({ revolt: lost }); }}>
+        <p class="todo">Move all your stock to treasury. How many of your cities couldn't you fully pay for?</p>
+        <Stepper label="Revolting cities" value={lost} max={player.cities} onChange={(n) => setLost(Math.max(1, n))} />
+        <button class="primary" disabled={busy}>{cities(lost)} {lost === 1 ? "revolts" : "revolt"}</button>
+        <button type="button" onClick={() => setLost(null)}>I can pay after all</button>
+      </form>
+    );
+  const revolt = <button class={risk === "certain" ? "primary" : ""} disabled={busy} onClick={() => setLost(revolting || 1)}>I have a tax revolt</button>;
   return (
     <>
       <p class="todo">Move <b>{due}</b> tokens from stock to treasury, 2 for each city.</p>
@@ -342,8 +377,8 @@ function Tax({ player }: { player: Player }) {
       {risk === "certain" ? (
         <div class="hold" role="alert">
           <p class="big">Tax revolt</p>
-          <p>You can't pay in full, so {revolting === player.cities ? (revolting === 1 ? "your city revolts" : "all your cities revolt") : `${cities(revolting!)} of ${player.cities} ${revolting === 1 ? "revolts" : "revolt"}`}. Move all your stock to treasury and tell everyone.</p>
-          <p>Democracy prevents the revolt. Coinage can lower your tax by 1 token per city.</p>
+          <p>You can't pay in full, so {revolting === player.cities ? (revolting === 1 ? "your city revolts" : "all your cities revolt") : `${cities(revolting!)} of ${player.cities} ${revolting === 1 ? "revolts" : "revolt"}`}.</p>
+          <p>{far ? "Advanced Tax System prevents the revolt. With School of Principle, you don't pay for 2 cities." : "Democracy prevents the revolt. Coinage can lower your tax by 1 token per city."}</p>
         </div>
       ) : risk === "none" ? (
         <p>You can pay this, so there's no tax revolt.</p>
@@ -352,6 +387,9 @@ function Tax({ player }: { player: Player }) {
       ) : (
         <p class="caution">With fewer than {due} tokens in stock you face a tax revolt: every city you can't fully pay for revolts.</p>
       )}
+      {risk === "certain" && revolt}
+      <button class={risk === "certain" ? "" : "primary"} disabled={busy} onClick={() => confirm()}>{risk === "certain" ? "No revolt, I'm finished" : "I paid my tax"}</button>
+      {risk !== "certain" && risk !== "none" && revolt}
     </>
   );
 }

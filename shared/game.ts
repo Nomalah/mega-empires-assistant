@@ -1,4 +1,9 @@
+import { getCalamity } from "./calamities.ts";
 import { cheapAdvances, ERAS, getEmpire, MAX_CITIES, MAX_TOKENS, PHASES, trackOf, type Era, type SetId } from "./data.ts";
+import { handLimit } from "./cheatsheet.ts";
+import {
+  answerEvent, dropCalamities, eventActors, familiesIn, isEventStep, keepCalamities, settle, type Held, type Revolt,
+} from "./resolution.ts";
 import { blocksOf } from "./setups.ts";
 
 export interface Config {
@@ -15,6 +20,8 @@ export interface Config {
   skipWithoutCities?: boolean;
   /** Length of the Trade phase. */
   tradeMinutes?: number;
+  /** Shows new ages and major calamities large on the projector. On unless it's false. */
+  moments?: boolean;
 }
 
 export type AstChoice = "advance" | "stay" | "back";
@@ -26,6 +33,11 @@ export interface Player {
   military: boolean;
   /** Owns Wonder of the World, which counts as a city on the A.S.T. */
   wonder?: boolean;
+  /** Tax revolts and calamities this player has been the victim of, for the recap. */
+  revolts?: number;
+  struck?: number;
+  /** Cities at the end of City Construction, for the recap. */
+  built?: number;
   /** Space on the A.S.T., from 1. */
   ast: number;
   confirmed: boolean;
@@ -38,8 +50,23 @@ export interface GameState {
   turn: number;
   phase: number;
   phaseStartedAt: number;
-  /** Trade Cards has two steps: first everyone is dealt cards, then they can buy more. */
-  step?: "deal" | "buy";
+  /** The step of the phase, in phases that the app takes step by step. */
+  step?: "revolts" | "deal" | "buy" | "minor" | "major";
+  /** Tax revolts this turn. */
+  revolts?: Revolt[];
+  /** Calamities the players kept this turn, and those they had to discard. */
+  calamities?: Held[];
+  discards?: { empire: string; id: string }[];
+  /** Tokens in stock, from players tied for the most cities in stock. */
+  stock?: Record<string, number>;
+  /** Everything stands still until a game master ends the break. */
+  break?: { since: number; until: number; over?: boolean };
+  /** Seconds each phase took, by turn. */
+  times?: number[][];
+  /** Each empire's population, cities after building, cities at the end and A.S.T. space, by turn. */
+  record?: Record<string, number[][]>;
+  /** After the game, the projector shows the boards instead of the recap. */
+  boards?: boolean;
   /** When the Trade phase's timer runs out. */
   tradeEndsAt?: number;
   /** The players have been told that the timer ran out. */
@@ -74,6 +101,8 @@ export interface PublicGame extends GameState {
   config: Config;
   people: PublicPerson[];
   canGoBack: boolean;
+  /** How many calamities each player holds that others can't see yet. */
+  faceDown?: Record<string, number>;
   /** The server's clock when it sent this, because a phone's own clock can be off. */
   now: number;
 }
@@ -90,6 +119,11 @@ export const DEFAULT_TRADE_MINUTES = 10;
 export const MAX_TRADE_MINUTES = 120;
 
 export const TAX_PHASE = 0;
+export const SELECTION_PHASE = PHASES.findIndex((p) => p.input === "calamities");
+export const RESOLUTION_PHASE = SELECTION_PHASE + 1;
+export const ABILITIES_PHASE = RESOLUTION_PHASE + 1;
+export const ADVANCES_PHASE = PHASES.findIndex((p) => p.name === "Civilization Advances");
+const CONSTRUCTION_PHASE = PHASES.findIndex((p) => p.input === "cities");
 
 /** What a player has to pay at the normal tax rate, and whether cities will revolt because the stock is too small. */
 export function taxOutlook(p: Player, stock: number | null): { due: number; risk: "none" | "possible" | "likely" | "certain"; revolting?: number } {
@@ -104,25 +138,41 @@ export function taxOutlook(p: Player, stock: number | null): { due: number; risk
 export const isBuying = (g: GameState) => g.phase === TRADE_CARDS_PHASE && g.step === "buy";
 
 /** The number of a phase, and the letter of one of its steps, as in the rulebook. */
-export const stepNumber = (phase: number, step?: number) => `${phase + 1}${step === undefined ? "" : "abc"[step]}`;
+export const stepNumber = (phase: number, step?: number) => `${phase + 1}${step === undefined ? "" : "abcd"[step]}`;
 
-/** Which lettered step the game is in. Only Trade Cards goes through its steps one by one. */
-export const currentStep = (g: GameState) => (g.phase === TRADE_CARDS_PHASE ? (isBuying(g) ? 1 : 0) : undefined);
+/** The rulebook's names for the steps of a phase. The Far East has a few more. */
+export function stepsOf(g: GameState, phase: number): string[] | undefined {
+  const { steps, farSteps } = PHASES[phase]!;
+  return farSteps && familiesIn(g).includes("far") ? farSteps : steps;
+}
+
+/** Which lettered step the game is in, where the app takes them one by one. */
+export function currentStep(g: GameState): number | undefined {
+  if (g.step) return { revolts: 1, deal: 0, buy: 1, minor: 0, major: 1 }[g.step];
+  return g.phase === TAX_PHASE ? 0 : undefined;
+}
 
 /** The current phase or step with its number, such as "6a Deal Trade Cards". */
 export function phaseTitle(g: GameState) {
   const step = currentStep(g);
-  const { name, steps } = PHASES[g.phase]!;
-  return { number: stepNumber(g.phase, step), name: step === undefined ? name : steps![step]! };
+  return { number: stepNumber(g.phase, step), name: step === undefined ? PHASES[g.phase]!.name : stepsOf(g, g.phase)![step]! };
 }
 
 /** What everyone has to do now. */
-export const todo = (g: GameState) =>
-  isBuying(g) ? "You can buy trade cards from stack 9 for 15 treasury tokens each. Some civilization advances add other stacks." : PHASES[g.phase]!.todo;
+export function todo(g: GameState): string {
+  if (g.step === "revolts") return "Tax revolts are resolved in A.S.T. order.";
+  if (isBuying(g)) return "You can buy trade cards from stack 9 for 15 treasury each. Some civilization advances add other stacks.";
+  if (g.phase === ADVANCES_PHASE) return `${PHASES[g.phase]!.todo} Then keep ${handLimit(g.players.length)} commodity cards at most.`;
+  return PHASES[g.phase]!.todo;
+}
 
-/** Whether players confirm now. The dealer works through phase 6a, and a timer ends the Trade phase. */
+/**
+ * Whether the game waits for answers now. In phase 6a the dealer gives them, a timer ends the Trade phase, and
+ * phase 9 resolves what players entered in phase 8.
+ */
 export const needsConfirm = (g: GameState, config: Config) =>
-  g.phase !== TRADE_PHASE && (g.phase !== TRADE_CARDS_PHASE || isBuying(g)) && !!config.confirm[g.phase];
+  g.step === "deal" ||
+  (g.phase !== TRADE_PHASE && !!config.confirm[g.phase === RESOLUTION_PHASE ? SELECTION_PHASE : g.phase]);
 
 export const empireName = (id: string) => getEmpire(id).name;
 
@@ -180,6 +230,9 @@ export function cardLines(g: GameState): Player[][] {
   return [...lines.values()];
 }
 
+/** For phases that go by A.S.T.-Progress: furthest along first, ties by A.S.T.-Ranking. */
+export const progressOrder = (players: Player[]) => players.toSorted((a, b) => b.ast - a.ast);
+
 export const lastSpace = (empire: string, config: Config) => trackOf(empire, config.expert).last;
 
 export const eraAt = (empire: string, space: number, config: Config): number =>
@@ -211,8 +264,8 @@ export function automaticMove(p: Player, config: Config): AstChoice | null {
 
 /** Whether this player has nothing to decide now, so that the app confirms for them. */
 export function isAutomatic(g: GameState, config: Config, p: Player): boolean {
-  if (!needsConfirm(g, config)) return false;
-  return (g.phase === TAX_PHASE && p.cities === 0) || (PHASES[g.phase]!.input === "ast" && automaticMove(p, config) !== null);
+  if (!needsConfirm(g, config) || isEventStep(g)) return false;
+  return ((g.phase === TAX_PHASE || g.step === "deal") && p.cities === 0) || (PHASES[g.phase]!.input === "ast" && automaticMove(p, config) !== null);
 }
 
 function confirmAutomatically(g: GameState, config: Config, p: Player): void {
@@ -227,7 +280,9 @@ export const isOrderedMovement = (g: GameState, config: Config) =>
 export function waitingFor(g: GameState, config: Config): Player[] {
   if (g.status !== "playing" || !needsConfirm(g, config)) return [];
   if (isOrderedMovement(g, config)) return movementOrder(g.players).filter((p) => !p.confirmed).slice(0, 1);
-  if (isBuying(g)) return cardLines(g).flatMap((line) => line.find((p) => !p.confirmed) ?? []);
+  if (isEventStep(g)) return g.players.filter((p) => eventActors(g).includes(p.empire));
+  if (g.phase === RESOLUTION_PHASE) return [];
+  if (g.phase === TRADE_CARDS_PHASE) return cardLines(g).flatMap((line) => line.find((p) => !p.confirmed) ?? []);
   return g.players.filter((p) => !p.confirmed);
 }
 
@@ -241,19 +296,26 @@ export function endNotice(g: GameState, config: Config): string | null {
   return g.turn > g.finalTurn ? "The final turn is over. The game ends now." : "This is the final turn.";
 }
 
-function whole(value: unknown, max: number, label: string, min = 0): number {
+export function whole(value: unknown, max: number, label: string, min = 0): number {
   if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max)
     throw new RuleError(`${label} has to be a whole number from ${min} to ${max}.`);
   return value;
 }
 
-export function confirm(g: GameState, config: Config, empire: string, answer: { value?: unknown; choice?: unknown }): void {
+export function confirm(g: GameState, config: Config, empire: string, answer: Record<string, unknown>): void {
   const p = findPlayer(g, empire);
   if (g.status !== "playing") throw new RuleError("The game isn't running.");
   if (!needsConfirm(g, config)) throw new RuleError("The host moves this phase on.");
   if (p.confirmed) return;
+  if (g.break) throw new RuleError("The game is on a break.");
   if (!waitingFor(g, config).includes(p)) throw new RuleError("It isn't your turn yet.");
+  if (isEventStep(g)) return answerEvent(g, empire, answer);
   const input = PHASES[g.phase]!.input;
+  if (input === "calamities") keepCalamities(g, empire, answer.held);
+  if (g.phase === TAX_PHASE && answer.revolt !== undefined) {
+    const cities = whole(answer.revolt, p.cities, "The number of revolting cities", 1);
+    g.revolts = [...(g.revolts ?? []).filter((r) => r.empire !== empire), { empire, cities }];
+  }
   if (input === "census") p.census = whole(answer.value, MAX_TOKENS, "Your population");
   if (input === "cities") p.cities = whole(answer.value, MAX_CITIES, "Your city count");
   if (input === "ast") {
@@ -281,15 +343,30 @@ export const isSkipped = (g: GameState, config: Config, phase: number) =>
 
 export function advance(g: GameState, config: Config, now: number): void {
   if (g.status !== "playing") throw new RuleError("The game isn't running.");
+  if (g.break) throw new RuleError("End the break first.");
+  const turn = g.turn - 1;
+  g.times = [...(g.times ?? [])];
+  g.times[turn] = [...(g.times[turn] ?? PHASES.map(() => 0))];
+  g.times[turn][g.phase]! += Math.max(0, Math.round((now - g.phaseStartedAt) / 1000));
+  if (g.phase === CONSTRUCTION_PHASE) for (const p of g.players) p.built = p.cities;
   if (PHASES[g.phase]!.input === "ast") {
     for (const p of g.players) {
       if (p.choice === "advance") p.ast += 1;
       if (p.choice === "back") p.ast -= 1;
     }
+    keepRecord(g);
   }
-  if (g.phase === TRADE_CARDS_PHASE && !isBuying(g)) g.step = "buy";
+  const holds = (minor: boolean) => !!g.calamities?.some((h) => (getCalamity(h.id).kind === "minor") === minor);
+  if (g.step === "deal") g.step = "buy";
+  else if (g.phase === TAX_PHASE && !g.step && g.revolts?.length) g.step = "revolts";
+  else if (g.step === "minor" && holds(false)) g.step = "major";
   else {
     delete g.step;
+    delete g.revolts;
+    if (g.phase === RESOLUTION_PHASE) {
+      delete g.calamities;
+      delete g.discards;
+    }
     g.phase = isSkipped(g, config, g.phase + 1) ? LAST_PHASE : g.phase + 1;
   }
   if (g.phase === PHASES.length) {
@@ -299,22 +376,64 @@ export function advance(g: GameState, config: Config, now: number): void {
   }
   g.phaseStartedAt = now;
   if (g.phase === TRADE_CARDS_PHASE) g.step ??= "deal";
+  if (g.phase === RESOLUTION_PHASE && g.calamities?.length) g.step ??= holds(true) ? "minor" : "major";
+  delete g.stock;
   delete g.tradeEndsAt;
   delete g.tradeAlarm;
   if (g.phase === TRADE_PHASE) g.tradeEndsAt = now + (config.tradeMinutes ?? DEFAULT_TRADE_MINUTES) * 60_000;
   for (const p of g.players) confirmAutomatically(g, config, p);
+  settle(g);
+}
+
+/** Notes where everyone stands at the end of a turn, for the recap. */
+function keepRecord(g: GameState): void {
+  g.record ??= {};
+  for (const p of g.players) {
+    const rows = [...(g.record[p.empire] ?? [])];
+    rows[g.turn - 1] = [p.census ?? 0, p.built ?? p.cities, p.cities, p.ast];
+    g.record[p.empire] = rows;
+  }
+}
+
+export function finish(g: GameState): void {
+  if (g.status !== "playing") throw new RuleError("The game isn't running.");
+  // The last turn often ends early, so it counts as it stands.
+  if (g.players.some((p) => p.census !== null)) keepRecord(g);
+  delete g.break;
+  g.status = "finished";
+}
+
+/** Starts a break, or changes how long it lasts. */
+export function takeBreak(g: GameState, minutes: unknown, now: number): void {
+  if (g.status !== "playing") throw new RuleError("The game isn't running.");
+  g.break = { since: g.break?.since ?? now, until: now + whole(minutes, 24 * 60, "The break", 1) * 60_000 };
+}
+
+/** Ends the break. The clocks go on where they stopped. */
+export function endBreak(g: GameState, now: number): void {
+  if (!g.break) throw new RuleError("There is no break.");
+  const pause = now - g.break.since;
+  g.phaseStartedAt += pause;
+  if (g.tradeEndsAt !== undefined) g.tradeEndsAt += pause;
+  delete g.break;
 }
 
 /** Takes back an answer, so the player can give another one. */
 export function unconfirm(g: GameState, config: Config, empire: string): void {
   const p = findPlayer(g, empire);
-  if (isAutomatic(g, config, p)) throw new RuleError("There's nothing to answer in this phase.");
+  if (g.break) throw new RuleError("The game is on a break.");
+  if (isAutomatic(g, config, p) || isEventStep(g) || g.step === "deal") throw new RuleError("You can't take that back.");
+  if (g.phase === SELECTION_PHASE) {
+    if (g.discards?.some((d) => d.empire === empire)) throw new RuleError("Calamities were already discarded at random.");
+    dropCalamities(g, empire);
+  }
+  if (g.phase === TAX_PHASE) g.revolts = g.revolts?.filter((r) => r.empire !== empire);
   p.confirmed = false;
 }
 
 /** Gives the Trade phase more or less time. Once the time is up, more time counts from now. */
 export function addTradeTime(g: GameState, minutes: unknown, now: number): void {
-  if (g.status !== "playing" || g.tradeEndsAt === undefined) throw new RuleError("The trade timer isn't running.");
+  if (g.status !== "playing" || g.tradeEndsAt === undefined || g.break) throw new RuleError("The trade timer isn't running.");
   const change = whole(minutes, MAX_TRADE_MINUTES, "The extra time", -MAX_TRADE_MINUTES) * 60_000;
   g.tradeEndsAt = Math.min(now + MAX_TRADE_MINUTES * 60_000, Math.max(now, Math.max(now, g.tradeEndsAt) + change));
   if (g.tradeEndsAt > now) delete g.tradeAlarm;
@@ -329,7 +448,8 @@ export function edit(g: GameState, config: Config, empire: string, patch: Record
   if ("military" in patch) p.military = patch.military === true;
   if ("wonder" in patch) p.wonder = patch.wonder === true;
   // A correction can change what the app decided for this player.
-  const decides = g.phase === TAX_PHASE ? !p.confirmed || p.cities > 0 : PHASES[g.phase]!.input === "ast";
+  settle(g);
+  const decides = isEventStep(g) ? false : g.phase === TAX_PHASE ? !p.confirmed || p.cities > 0 : PHASES[g.phase]!.input === "ast";
   if (g.status === "playing" && decides && ["cities", "ast", "wonder"].some((key) => key in patch)) confirmAutomatically(g, config, p);
 }
 

@@ -1,4 +1,6 @@
 import { empiresIn, MAX_CITIES, MAX_TOKENS, PHASES } from "../../shared/data.ts";
+import { victimCount, getCalamity } from "../../shared/calamities.ts";
+import { askedForStock, calamitiesIn, choicesFor, choosing, isEventStep } from "../../shared/resolution.ts";
 import { lastSpace, mustGoBack, nextRequirement, waitingFor, type Player, type PublicGame } from "../../shared/game.ts";
 import { createService, HttpError, type StoredGame } from "../../shared/service.ts";
 import { ApiError } from "./api.ts";
@@ -90,11 +92,25 @@ export async function addRobots(code: string, count: number): Promise<void> {
 
 function answer(p: Player, game: StoredGame): object {
   const { config, state } = game;
+  if (isEventStep(state)) {
+    if (askedForStock(state).includes(p.empire)) return { stock: between(0, 30) };
+    const chooser = choosing(state);
+    if (chooser?.empire === p.empire)
+      return { victims: choicesFor(state, chooser).sort(() => Math.random() - 0.5).slice(0, victimCount(getCalamity(chooser.id), state.players.length)) };
+    return { back: 1 };
+  }
   switch (PHASES[state.phase]!.input) {
     case "census":
       return { value: clamp(6 + state.turn * 4 + between(-6, 6), MAX_TOKENS) };
     case "cities":
       return { value: clamp(Math.floor(state.turn * 0.8) + between(0, 2), MAX_CITIES) };
+    case "calamities": {
+      // About as many as a real game has, for the number of cards that are dealt.
+      const open = calamitiesIn(state);
+      const others = state.players.filter((x) => x !== p);
+      const held = Math.random() < p.cities * 0.07 ? [open[between(0, open.length - 1)]!] : [];
+      return { held: held.map(({ id }) => ({ id, from: others[between(0, others.length - 1)]?.empire ?? null })) };
+    }
     case "ast": {
       if (mustGoBack(p, config)) return { choice: "back" };
       const canAdvance = p.ast < lastSpace(p.empire, config) && p.cities >= nextRequirement(p, config).cities;
@@ -118,6 +134,8 @@ export function moveRobots(code: string): void {
     if (robot && free.length > 0) act(robot.token, { type: "pick", empire: free[between(0, free.length - 1)] });
     return;
   }
+  // The host deals the cards, and nobody plays during a break.
+  if (state.step === "deal" || state.break) return;
   const { turn, phase } = state;
   const waiting = waitingFor(state, config).flatMap((p) => {
     const member = game.members.find((m) => m.empire === p.empire && ids.has(m.id));

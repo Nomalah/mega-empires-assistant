@@ -2,7 +2,7 @@
 
 Helps run a game of Mega Empires with up to 30 players. The projector shows the A.S.T., census, cities, turn and phase. With 12 or more players, cities are counted separately for each trade block. Players follow along on their phones, get a notification when the game needs them, and confirm when they're done.
 
-This is an unofficial fan project. Trading, calamities and civilization advances stay on the table; the app doesn't track them.
+This is an unofficial fan project. Trading and civilization advances stay on the table; the app doesn't track who owns what.
 
 ## How a game runs
 
@@ -14,14 +14,19 @@ This is an unofficial fan project. Trading, calamities and civilization advances
 
 A few phases work differently:
 
-- **Tax Collection** confirms itself for players without cities.
-- **Trade Cards** has two steps. First the cards are dealt, and each phone shows who is just before that player in line. Then players buy extra cards one at a time, in the same order. Each trade block has its own line.
+- **Tax Collection** confirms itself for players without cities. Someone who can't pay taps **I have a tax revolt**. Once everyone has paid, the app works out who takes over the cities, and only asks for tokens in stock to break a tie.
+- **Trade Cards** has two steps. First the cards are dealt from the dealer page (**Deal cards** in the host view), which shows who is next and which stacks they get. Each trade block can have its own dealer, on their own phone. Then players buy extra cards one at a time, in the same order. Each trade block has its own line.
 - **Trade** runs on a timer. The host sets its length in the setup, and can add time, take time off or end it early. When the time is up, the projector and the host view ring a bell. Browsers only allow that sound after someone has clicked on the page once.
+- **Calamities:** in phase 8, players enter the calamities in their hand. Nobody else sees them, and the app discards at random down to the limit. In phase 9 it goes through them in the rulebook's order, finds the beneficiary, lets victims choose other players, and tells everyone involved what happens to them. A game master can change the beneficiary, add a forgotten calamity or skip one. To keep calamities off the app, turn this off in the setup.
 - **A.S.T.** markers move by themselves, based on the cities players entered. The app only asks a player when entering a new age depends on their civilization advances.
 
 While nobody has a city, the app goes from City Construction straight to the A.S.T. You can turn that off in the setup.
 
 For some player counts there's no published setup. All the empires in your sets are then open, and the host clicks the ones to leave out on the map.
+
+The **Rules** button on every phone and in the host view opens a short summary of the phase, with every civilization advance that changes something in it.
+
+The host can call a **Break**. All clocks stop, and phones get a notification when it's over. The host view also shows how long phases and turns take, and when the game can end at that pace. The projector shows new ages and major calamities large for a few seconds, which you can turn off. When the game ends, it shows a recap with charts and awards.
 
 ## Several game masters
 
@@ -78,6 +83,8 @@ Phones and the projector reconnect by themselves, also after the server restarts
 ## Where the rules data lives
 
 - **Setups and trade blocks:** `shared/setups.ts`. The alternative setups in the Silk Road rulebook aren't included. To play one, choose the empires on the host's map.
+- **Calamities, in the order they're resolved:** `shared/calamities.ts`.
+- **Rules summaries and civilization advances:** `shared/cheatsheet.ts`.
 - **A.S.T. rows and age requirements:** `shared/data.ts`.
 - **Borders on the map:** `web/src/regions.ts`. They only affect the picture.
 

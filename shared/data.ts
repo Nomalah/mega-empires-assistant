@@ -94,13 +94,15 @@ export function trackOf(id: string, expert: boolean): Track {
 /** The Far East has 15 advances costing under 100, where the West and East have 17. */
 export const cheapAdvances = (id: string) => (isFarEast(getEmpire(id)) ? 15 : 17);
 
-export type Input = "census" | "cities" | "ast";
+export type Input = "census" | "cities" | "calamities" | "ast";
 
 export interface Phase {
   name: string;
   todo: string;
   /** The rulebook's names for the lettered parts of the phase. */
   steps?: string[];
+  /** The same in the Far East's rulebooks, which add steps to two phases. */
+  farSteps?: string[];
   input?: Input;
   /** Whether players confirm this phase by default. Otherwise the host moves it on. */
   confirm: boolean;
@@ -115,7 +117,7 @@ export const PHASES: Phase[] = [
     input: "census",
     confirm: true,
   },
-  { name: "Movement", todo: "Build or maintain ships, then move your tokens.", confirm: true },
+  { name: "Movement", farSteps: ["Movement of Player Tokens", "Movement of Pirate Ships"], todo: "Build or maintain ships, then move your tokens.", confirm: true },
   { name: "Conflict", steps: ["Token Conflicts", "City Attacks"], todo: "Resolve your token conflicts, then your city attacks.", confirm: true },
   {
     name: "City Construction",
@@ -126,17 +128,17 @@ export const PHASES: Phase[] = [
   },
   { name: "Trade Cards", steps: ["Deal Trade Cards", "Additional Purchases"], todo: "Take one trade card for each city.", confirm: true },
   { name: "Trade", todo: "Trade with other players until the time is up.", confirm: false },
-  { name: "Calamity Selection", todo: "Work out which calamities you keep.", confirm: false },
-  { name: "Calamity Resolution", steps: ["Minor Calamities", "Major Calamities"], todo: "Calamities are resolved in order.", confirm: false },
+  { name: "Calamity Selection", todo: "Enter the calamities in your hand.", input: "calamities", confirm: true },
+  { name: "Calamity Resolution", steps: ["Minor Calamities", "Major Calamities"], todo: "Calamities are resolved in order.", confirm: true },
   { name: "Special Abilities", todo: "Use any special abilities you have.", confirm: true },
   {
-    name: "City Support",
-    todo: "Remove surplus population and check city support. Then count your cities again.",
+    name: "Surplus & City Support",
+    todo: "Fight out any conflicts, remove surplus population and check city support. Then count your cities again.",
     input: "cities",
     confirm: true,
   },
   { name: "Civilization Advances", steps: ["Civilization Advances Acquisition", "Discard Excess Trade Cards"], todo: "Buy your civilization advances.", confirm: true },
-  { name: "A.S.T.", steps: ["Move Succession Markers", "Return Trade Cards to Stacks", "Determine Victory"], todo: "Markers move by themselves. You're only asked about your civilization advances.", input: "ast", confirm: true },
+  { name: "A.S.T.", steps: ["Move Succession Markers", "Return Trade Cards to Stacks", "Determine Victory"], farSteps: ["Move Empire Markers", "Resolve Events", "Return Trade Cards", "Determine Victory"], todo: "Markers move by themselves. You're only asked about your civilization advances.", input: "ast", confirm: true },
 ];
 
 export interface Era {

@@ -1,13 +1,16 @@
 import qrcode from "qrcode-generator";
 import { Fragment } from "preact";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ERAS, getEmpire, MAX_CITIES, PHASES, trackOf } from "../../shared/data.ts";
-import { empireName, endNotice, eraAt, isBuying, isSkipped, movementOrder, needsConfirm, todo, TRADE_CARDS_PHASE, waitingFor, type Player, type PublicGame } from "../../shared/game.ts";
+import { empireName, endNotice, eraAt, isBuying, isSkipped, movementOrder, needsConfirm, stepsOf, todo, TRADE_CARDS_PHASE, waitingFor, type Player, type PublicGame } from "../../shared/game.ts";
+import { currentCalamity, currentHeld, isEventStep } from "../../shared/resolution.ts";
 import { blocksOf, type Block } from "../../shared/setups.ts";
 import { useGame, useWakeLock } from "./api.ts";
 import { asset, FRAMED, link } from "./env.ts";
 import { EmpireMap, mapBox } from "./EmpireMap.tsx";
-import { minutesAndSeconds, ring, TradeTimer, useNow } from "./Timer.tsx";
+import { eventText, listOf } from "./Events.tsx";
+import { Recap } from "./Recap.tsx";
+import { BreakTimer, minutesAndSeconds, ring, strike, TradeTimer, useNow } from "./Timer.tsx";
 import { SmallProjector } from "./Trial.tsx";
 import { Bar, BlockSymbol, GameStatus, Marker, Steps } from "./ui.tsx";
 
@@ -25,10 +28,64 @@ export function Display({ code }: { code: string }) {
   return (
     <div class="display">
       <div class="screen">
-        {game.status === "lobby" || game.status === "picking" ? <Lobby game={game} /> : <Board game={game} />}
+        {game.status === "lobby" || game.status === "picking" ? <Lobby game={game} /> : game.status === "finished" && !game.boards ? <Recap game={game} /> : <Board game={game} />}
+        {game.break && (
+          <div class="overlay break-screen"><h1>Break</h1><BreakTimer game={game} onEnd={FRAMED ? undefined : () => ring()} /></div>
+        )}
+        <Moments game={game} />
       </div>
       {!online && <p class="offline" role="status">Connection lost. Trying again…</p>}
       {!FRAMED && <footer><button onClick={toggleFullScreen}>Full screen (F)</button></footer>}
+    </div>
+  );
+}
+
+interface Moment {
+  kind: "calamity" | "age";
+  title: string;
+  text: string;
+}
+
+/** What has changed that everyone should look up for: a major calamity, or players who enter a new age. */
+function momentsBetween(before: PublicGame, game: PublicGame): Moment[] {
+  if (game.status !== "playing" || game.config.moments === false) return [];
+  const names = new Map(game.people.map((p) => [p.empire, p.name]));
+  const nameOf = (empire: string) => names.get(empire) ?? empireName(empire);
+  const calamity = currentCalamity(game);
+  if (calamity && calamity.id !== currentCalamity(before)?.id) return [{ kind: "calamity", title: calamity.name, text: listOf(currentHeld(game).map((h) => nameOf(h.empire))) }];
+  // Only at the end of a turn, so that a correction by the host stays quiet.
+  if (game.turn !== before.turn + 1) return [];
+  return ERAS.flatMap((era, i) => {
+    const entered = game.players.filter((p) => {
+      const old = before.players.find((x) => x.empire === p.empire);
+      return i > 0 && old && eraAt(p.empire, p.ast, game.config) === i && eraAt(p.empire, old.ast, game.config) < i;
+    });
+    return entered.length > 0 ? [{ kind: "age" as const, title: era.name, text: listOf(entered.map((p) => nameOf(p.empire))) }] : [];
+  });
+}
+
+/** Shows each moment over the boards for a few seconds. */
+function Moments({ game }: { game: PublicGame }) {
+  const before = useRef(game);
+  const [queue, setQueue] = useState<Moment[]>([]);
+  const now = queue[0];
+  useEffect(() => {
+    const found = momentsBetween(before.current, game);
+    before.current = game;
+    if (found.length > 0) setQueue((q) => [...q, ...found]);
+  }, [game]);
+  useEffect(() => {
+    if (!now) return;
+    if (!FRAMED) strike(now.kind);
+    const timer = setTimeout(() => setQueue((q) => q.slice(1)), 4500);
+    return () => clearTimeout(timer);
+  }, [now]);
+  if (!now || game.break || game.status !== "playing") return null;
+  return (
+    <div class={`overlay moment ${now.kind === "age" ? "new-age" : "calamity"}`} key={now.title}>
+      <p>{now.kind === "age" ? "A new age" : "Calamity"}</p>
+      <h1>{now.title}</h1>
+      <p class={now.text.length > 90 ? "long" : ""}>{now.text}</p>
     </div>
   );
 }
@@ -105,7 +162,9 @@ function Board({ game }: { game: PublicGame }) {
   const waiting = waitingFor(game, config);
   const names = new Map(game.people.map((p) => [p.empire, p.name]));
   const nameOf = (p: Player) => names.get(p.empire) ?? empireName(p.empire);
+  const lining = isBuying(game) || game.step === "deal";
   const buying = isBuying(game);
+  const calamity = currentCalamity(game);
   const notice = endNotice(game, config);
   return (
     <div class="board" style={{ "--players": players.length }}>
@@ -114,11 +173,12 @@ function Board({ game }: { game: PublicGame }) {
       <Census game={game} names={names} />
       <section class="sequence">
         <div class="now">
-          <p class="turn">Turn {game.turn}{game.status === "playing" && game.tradeEndsAt === undefined && <Clock since={game.phaseStartedAt} />}</p>
+          <p class="turn">Turn {game.turn}{game.status === "playing" && game.tradeEndsAt === undefined && <Clock since={game.phaseStartedAt} stopped={game.break?.since} />}</p>
           {game.status === "playing" && game.tradeEndsAt !== undefined && <TradeTimer game={game} onEnd={FRAMED ? undefined : () => ring()} />}
           {game.tradeEndsAt === undefined && <p>
             {game.status === "finished" ? "The game is over. Count your victory points."
-              : buying && waiting.length > 0 ? `Buying now: ${waiting.map(nameOf).join(", ")}`
+              : isEventStep(game) ? <>{calamity && <strong class="event">{calamity.name}</strong>}{eventText(game, (e) => names.get(e) ?? empireName(e))}</>
+              : lining && waiting.length > 0 ? `${buying ? "Buying" : "Dealing"} now: ${waiting.map(nameOf).join(", ")}`
               : !needsConfirm(game, config) || waiting.length === 0 || waiting.length === players.length ? todo(game)
               : `Waiting for ${waiting.length <= 5 ? waiting.map(nameOf).join(", ") : `${waiting.length} players`}`}
           </p>}
@@ -126,7 +186,7 @@ function Board({ game }: { game: PublicGame }) {
           {notice && <p class="final">{notice}</p>}
         </div>
         <h2>Sequence of Play</h2>
-        <ol style={{ gridTemplateRows: PHASES.map((p, i) => `minmax(0, ${i === game.phase ? 1.7 + 0.72 * (p.steps?.length ?? 0) : 1}fr)`).join(" ") }}>
+        <ol style={{ gridTemplateRows: PHASES.map((p, i) => `minmax(0, ${i === game.phase ? 1.7 + 0.72 * (stepsOf(game, i)?.length ?? 0) : 1}fr)`).join(" ") }}>
           {PHASES.map((p, i) => (
             <li key={p.name} style={{ gridRow: i + 1 }} aria-current={i === game.phase ? "step" : undefined}>
               <b>{i + 1}</b>
@@ -255,7 +315,8 @@ function Census({ game, names }: PanelProps) {
   );
 }
 
-function Clock({ since }: { since: number }) {
-  const seconds = Math.max(0, Math.floor((useNow() - since) / 1000));
+function Clock({ since, stopped }: { since: number; stopped?: number }) {
+  const now = useNow();
+  const seconds = Math.max(0, Math.floor(((stopped ?? now) - since) / 1000));
   return <time class="clock" title="Time in this phase">{minutesAndSeconds(seconds)}</time>;
 }

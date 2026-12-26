@@ -6,8 +6,10 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { empiresIn, PHASES, SETS } from "../shared/data.ts";
 import {
-  cardLines, isBuying, isOrderedMovement, lastSpace, movementOrder, mustGoBack, nextRequirement, TRADE_PHASE, waitingFor, type PublicGame,
+  cardLines, isBuying, SELECTION_PHASE, TAX_PHASE, isOrderedMovement, lastSpace, movementOrder, mustGoBack, nextRequirement, TRADE_PHASE, waitingFor, type PublicGame,
 } from "../shared/game.ts";
+import { CALAMITIES, getCalamity, overLimit, victimCount } from "../shared/calamities.ts";
+import { askedForStock, calamitiesIn, choicesFor, choosing, currentCalamity, currentHeld, isEventStep, limitsIn, sameBlock } from "../shared/resolution.ts";
 import { setupFor } from "../shared/setups.ts";
 import { createApp } from "../server/app.ts";
 
@@ -59,12 +61,27 @@ function check(g: PublicGame) {
   const available = empiresIn(g.config.sets).map((e) => e.id);
   assert.deepEqual(g.config.empires, available.filter((id) => g.config.empires.includes(id)), "empires are out of order or not in the sets");
   for (const p of g.players) assert.ok(p.ast >= 1 && p.ast <= lastSpace(p.empire, g.config), `${p.empire} is off the A.S.T.`);
+  for (const p of g.players) assert.ok(p.cities >= 0 && p.cities <= 9, `${p.empire} has ${p.cities} cities`);
   const order = movementOrder(g.players);
   for (const [i, p] of order.entries()) {
     const next = order[i + 1];
     if (next && p.military === next.military) assert.ok((p.census ?? -1) >= (next.census ?? -1), "movement isn't in census order");
     if (next) assert.ok(Number(p.military) <= Number(next.military), "Military has to move last");
   }
+}
+
+/** The rules for who gains from a calamity, and who can be chosen. */
+function checkEvents(g: PublicGame) {
+  const held = currentHeld(g);
+  const all = held.flatMap((h) => h.victims ?? []);
+  assert.equal(new Set(all).size, all.length, "someone was chosen twice");
+  for (const h of held) {
+    assert.ok(h.gains !== h.empire && !h.victims?.includes(h.empire));
+    if (h.gains) assert.ok(!h.victims?.includes(h.gains), "the beneficiary was chosen");
+    if (getCalamity(h.id).kind !== "fixed") continue;
+    for (const empire of [h.gains, ...(h.victims ?? [])]) if (empire) assert.ok(sameBlock(g, h.empire, empire), "someone from another block is involved");
+  }
+  if (g.step === "major") assert.equal(new Set(held.map((h) => h.id)).size, 1);
 }
 
 async function play(seed: number): Promise<string> {
@@ -140,6 +157,12 @@ async function play(seed: number): Promise<string> {
   const token = (empire: string) => seats.get(g.people.find((p) => p.empire === empire)!.id)!;
   const lucky = pick(g.players).empire;
 
+  /** Up to four random calamities. Some would never go together at a real table, which only makes it harder. */
+  const hand = (empire: string) =>
+    chance(0.8)
+      ? []
+      : shuffle(calamitiesIn(g)).slice(0, int(1, 4)).map(({ id }) => ({ id, from: chance(0.6) ? pick(g.players.filter((p) => p.empire !== empire)).empire : null }));
+
   while (!g.players.some((p) => p.ast >= lastSpace(p.empire, g.config))) {
     assert.ok(g.turn < 80, "the game never ends");
     const here = at();
@@ -159,11 +182,52 @@ async function play(seed: number): Promise<string> {
       const before = here.turn * PHASES.length + here.phase;
       g = await host({ type: "back", ...here });
       const after = g.turn * PHASES.length + g.phase;
-      assert.ok(after < before || (after === before && here.step === "buy" && g.step === "deal"));
+      assert.ok(after < before || (after === before && here.step !== undefined));
       continue;
     }
 
+    if (chance(0.01)) {
+      g = await host({ type: "break", minutes: int(1, 60) });
+      const someone = waitingFor(g, g.config)[0];
+      if (someone && g.step !== "deal") assert.equal((await post(`/games/${code}/act`, { token: token(someone.empire), type: "confirm", ...here })).status, 409);
+      assert.equal((await post(`/games/${code}/host`, { token: hostToken, type: "next", ...here })).status, 409);
+      g = await host({ type: "endBreak" });
+    }
+
     const waiting = waitingFor(g, g.config);
+    if (waiting.length > 0 && g.step === "deal") {
+      // Two dealers could work on two blocks at once, so any of the lines can go on.
+      assert.equal(waiting.length, cardLines(g).filter((line) => line.some((p) => !p.confirmed)).length);
+      const { empire } = pick(waiting);
+      assert.equal((await post(`/games/${code}/act`, { token: token(empire), type: "confirm", ...here })).status, 409);
+      g = await host({ type: "confirmFor", empire, ...here });
+      continue;
+    }
+    if (waiting.length > 0 && isEventStep(g)) {
+      checkEvents(g);
+      if (chance(0.03)) {
+        const event = currentCalamity(g)?.id ?? (g.step === "minor" ? "minor" : g.revolts!.find((x) => !x.done && waiting.some((p) => p.empire === x.empire))?.empire);
+        if (event) {
+          g = await host({ type: "skipEvent", event });
+          continue;
+        }
+      }
+      const { empire } = pick(waiting);
+      const chooser = choosing(g);
+      const calamity = currentCalamity(g)?.id;
+      const answer =
+        askedForStock(g).includes(empire) ? { stock: int(0, 55) }
+        : chooser?.empire === empire ? { victims: shuffle(choicesFor(g, chooser)).slice(0, victimCount(getCalamity(chooser.id), count)) }
+        : { back: int(0, 2) };
+      g = await act(token(empire), { type: "confirm", ...here, ...answer });
+      if (g.step === "major" && calamity && currentCalamity(g)) {
+        const at = (id: string) => CALAMITIES.findIndex((c) => c.id === id);
+        assert.ok(at(currentCalamity(g)!.id) >= at(calamity), "calamities are out of order");
+      }
+      if ((g.step === "minor" || g.step === "major") && chance(0.1)) g = await act(token(empire), { type: "cities", value: int(0, 9) });
+      check(g);
+      continue;
+    }
     if (g.phase === TRADE_PHASE) assert.ok(waiting.length === 0 && g.tradeEndsAt !== undefined);
     if (waiting.length === 0) {
       g = await host({ type: "next", ...here });
@@ -185,8 +249,15 @@ async function play(seed: number): Promise<string> {
         input === "census" ? { value: int(0, 55) }
         : input === "cities" ? { value: p.empire === lucky ? int(6, 9) : int(0, 9) }
         : input === "ast" ? { choice: mustGoBack(p, g.config) ? "back" : canAdvance && (p.empire === lucky || chance(0.7)) ? "advance" : "stay" }
+        : input === "calamities" ? { held: hand(p.empire) }
+        : here.phase === TAX_PHASE && p.cities > 0 && chance(0.1) ? { revolt: int(1, p.cities) }
         : {};
       g = await act(token(p.empire), { type: "confirm", ...here, ...answer });
+      if (here.phase === SELECTION_PHASE && g.phase === SELECTION_PHASE) {
+        const mine = g.calamities!.filter((h) => h.empire === p.empire);
+        assert.equal(g.calamities!.length, mine.length, "someone else's calamities are visible");
+        assert.ok(!overLimit(mine.map((h) => h.id), limitsIn(g)), "too many calamities");
+      }
     }
     check(g);
     const moved = g.turn !== here.turn || g.phase !== here.phase || g.step !== here.step;

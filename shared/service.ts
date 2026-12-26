@@ -1,6 +1,8 @@
 import { empiresIn, PHASES, SETS } from "./data.ts";
 import * as rules from "./game.ts";
 import { RuleError, type Config, type GameState, type Person, type PublicGame } from "./game.ts";
+import * as resolution from "./resolution.ts";
+import { getCalamity } from "./calamities.ts";
 import { parseSubscription, type Pusher, type PushSubscription } from "./push.ts";
 import { setupFor } from "./setups.ts";
 
@@ -74,8 +76,9 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
   /** Recent wrong passwords by address, to slow down guessing. */
   const failures = new Map<string, { count: number; until: number }>();
 
-  const view = (game: StoredGame): PublicGame => ({
+  const view = (game: StoredGame, viewer?: Member): PublicGame => ({
     ...game.state,
+    ...resolution.visibleCalamities(game.state, viewer?.empire ?? null),
     code: game.code,
     config: game.config,
     people: game.members.map((m) => ({
@@ -92,8 +95,12 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
   });
 
   function broadcast(game: StoredGame): void {
-    const message = JSON.stringify(view(game));
-    for (const connection of connections.get(game.code)?.keys() ?? []) connection.send(message);
+    const everyone = JSON.stringify(view(game));
+    for (const [connection, id] of connections.get(game.code) ?? []) {
+      // Players see their own calamities before others do.
+      const member = game.state.calamities && id ? game.members.find((m) => m.id === id) : undefined;
+      connection.send(member ? JSON.stringify(view(game, member)) : everyone);
+    }
   }
 
   function commit(game: StoredGame): void {
@@ -157,6 +164,11 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
     const phase = PHASES[state.phase]!;
     const waiting = rules.waitingFor(state, config).map((p) => p.empire).filter((empire) => !already.includes(empire));
     if (rules.isOrderedMovement(state, config)) return notify(game, waiting, "Your turn to move", () => phase.todo);
+    if (resolution.isEventStep(state)) return notifyEvent(game, waiting);
+    if (state.step === "deal") {
+      if (already.length > 0) return;
+      return notify(game, state.players.filter((p) => p.cities > 0).map((p) => p.empire), "Trade cards are being dealt", () => "Your phone shows who is just before you. Don't trade yet.");
+    }
     if (rules.isBuying(state)) return notify(game, waiting, "Your turn to buy trade cards", () => `${rules.todo(state)} Don't trade yet.`);
     if (state.tradeEndsAt !== undefined) {
       const minutes = Math.round((state.tradeEndsAt - Date.now()) / 60_000);
@@ -169,6 +181,23 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
       state.phase === rules.MOVEMENT_PHASE
         ? `You are number ${order.indexOf(empire) + 1} of ${order.length} in movement order. ${phase.todo}`
         : phase.todo,
+    );
+  }
+
+  /** Tells the players involved in a tax revolt or calamity what it wants from them. */
+  function notifyEvent(game: StoredGame, waiting: string[]): void {
+    const { state } = game;
+    const calamity = resolution.currentCalamity(state);
+    const what = calamity?.name ?? (state.step === "revolts" ? "Tax revolt" : "Minor calamities");
+    if (resolution.askedForStock(state).length > 0) return notify(game, waiting, what, () => "You're tied for the most cities in stock. Enter how many tokens you have in stock.");
+    const chooser = resolution.choosing(state);
+    const primary = new Set(resolution.currentHeld(state).map((h) => h.empire));
+    notify(game, waiting, what, (empire) =>
+      chooser ? "You have this calamity. Choose the other players it hits."
+      : state.step === "revolts" ? "The app shows who takes over your cities."
+      : state.step === "minor" ? resolution.currentHeld(state).filter((h) => h.empire === empire).map((h) => getCalamity(h.id).name).join(", ")
+      : primary.has(empire) ? calamity!.text
+      : `You were chosen. ${calamity!.others!.text}`,
     );
   }
 
@@ -190,7 +219,10 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
     const waiting = () => rules.waitingFor(game.state, game.config).map((p) => p.empire);
     const before = waiting();
     rules.confirm(game.state, game.config, empire, body);
-    if (waiting().length > 0) notifyWaiting(game, before);
+    const after = waiting();
+    // A player who has finished with one calamity can be needed for the next one.
+    const event = resolution.isEventStep(game.state);
+    if (after.length > 0) notifyWaiting(game, event ? before.filter((e) => e !== empire) : before);
     else if (game.config.autoAdvance) nextPhase(game);
   }
 
@@ -198,6 +230,14 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
   function tick(): void {
     for (const game of games.values()) {
       const { state } = game;
+      if (state.break) {
+        if (state.break.over || state.break.until > Date.now()) continue;
+        state.break.over = true;
+        notify(game, state.players.map((p) => p.empire), "The break is over", () => "Come back to the table.");
+        notifyHosts(game, "The break is over", "Press Carry on once everyone is back.");
+        commit(game);
+        continue;
+      }
       if (state.status !== "playing" || state.tradeAlarm || state.tradeEndsAt === undefined || state.tradeEndsAt > Date.now()) continue;
       state.tradeAlarm = true;
       notify(game, state.players.map((p) => p.empire), "Trading time is up", () => "Finish the deal you're in, but don't start a new one.");
@@ -280,7 +320,13 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
       case "confirm":
         // The phase guards against a tap that arrives just after the game has moved on.
         if (body.turn !== state.turn || body.phase !== state.phase) throw new RuleError("The game has moved on to the next phase.");
+        if (state.step === "deal") throw new RuleError("The dealer moves this on.");
         return confirm(game, member.empire, body);
+      case "cities": {
+        // Calamities change cities one after another, and the counts decide who gains from the next one.
+        if (state.step !== "minor" && state.step !== "major") throw new RuleError("You can't change your cities now.");
+        return rules.edit(state, config, member.empire, { cities: body.value });
+      }
       case "unconfirm":
         return rules.unconfirm(state, config, member.empire);
       case "military":
@@ -332,16 +378,52 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
         const previous = game.history.pop();
         if (!previous) throw new RuleError("There's nothing to go back to.");
         game.state = previous;
+        // Clocks that ran in the meantime start again.
+        game.state.phaseStartedAt = Date.now();
         return;
       }
       case "finish":
-        if (state.status !== "playing") throw new RuleError("The game isn't running.");
         game.history = [...game.history, structuredClone(state)].slice(-HISTORY);
-        state.status = "finished";
+        return rules.finish(state);
+      case "showBoards":
+        state.boards = body.on === true;
         return;
+      case "moments":
+        config.moments = body.on === true;
+        return;
+      case "break": {
+        const starting = !state.break;
+        rules.takeBreak(state, body.minutes, Date.now());
+        const minutes = Number(body.minutes);
+        if (starting) notify(game, state.players.map((p) => p.empire), "Break", () => `Back in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`);
+        return;
+      }
+      case "endBreak":
+        rules.endBreak(state, Date.now());
+        return notify(game, state.players.map((p) => p.empire), "The game goes on", () => `${rules.phaseTitle(state).name}: ${rules.todo(state)}`);
+      case "addCalamity":
+        return resolution.addCalamity(state, body.empire, body.id);
+      case "beneficiary":
+        return resolution.setBeneficiary(state, body.victim, body.empire);
+      case "skipEvent": {
+        // Two game masters can press this at the same moment.
+        const now = resolution.currentCalamity(state)?.id ?? resolution.currentRevolt(state)?.empire ?? state.step;
+        if (!resolution.isEventStep(state) || body.event !== now) throw new RuleError("That is already over.");
+        resolution.skipEvent(state);
+        if (rules.waitingFor(state, config).length > 0) return notifyWaiting(game);
+        if (config.autoAdvance) nextPhase(game);
+        return;
+      }
+      case "undeal": {
+        const p = rules.findPlayer(state, String(body.empire));
+        if (state.step !== "deal" || p.cities === 0) throw new RuleError("Cards aren't being dealt now.");
+        p.confirmed = false;
+        return;
+      }
       case "edit":
         return rules.edit(state, config, String(body.empire), (body.patch ?? {}) as Body);
       case "confirmFor":
+        if (body.step !== undefined && (body.step !== state.step || body.turn !== state.turn)) throw new RuleError("The game has already moved on.");
         return confirm(game, String(body.empire), body);
       case "nudge":
         return notify(game, rules.waitingFor(state, config).map((p) => p.empire), "Everyone is waiting for you", () => {
@@ -422,6 +504,7 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
       movement: v.movement === "ordered" ? "ordered" : "together",
       autoAdvance: v.autoAdvance === true,
       skipWithoutCities: v.skipWithoutCities === true,
+      moments: v.moments !== false,
       tradeMinutes: v.tradeMinutes === undefined ? rules.DEFAULT_TRADE_MINUTES : (v.tradeMinutes as number),
     };
     rules.checkConfig(config);
@@ -484,16 +567,18 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
       const has = (t: string | undefined) => t !== undefined && same(t, given);
       return { status: game.members.some((m) => has(m.token)) ? "allowed" : game.members.some((m) => has(m.rejoinToken)) ? "waiting" : "refused" };
     }
+    let viewer: Member | undefined;
     if (match[2] === "act") {
       const member = game.members.find((m) => same(m.token, given));
       if (!member) throw new HttpError(401, "You're no longer in this game. Join again.");
       playerAction(game, member, body);
+      viewer = member;
     } else if (match[2] === "host") {
       if (!same(game.hostToken, given)) throw new HttpError(401, "Log in as the host again.");
       hostAction(game, body);
     } else throw new HttpError(404, "Not found.");
     commit(game);
-    return view(game);
+    return view(game, viewer);
   }
 
   // --- Live updates ---

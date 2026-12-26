@@ -67,7 +67,7 @@ test("30 people play until someone reaches the last space", async () => {
     if (g.players.some((p) => p.ast >= 16)) break;
     assert.ok(g.turn < 30);
     const waiting = waitingFor(g, g.config).map((p) => p.empire);
-    if (waiting.length === 0) {
+    if (waiting.length === 0 || g.step === "deal") {
       await host({ type: "next", turn: g.turn, phase: g.phase, step: g.step });
       continue;
     }
@@ -83,6 +83,7 @@ test("30 people play until someone reaches the last space", async () => {
           phase: g.phase,
           ...(input === "census" ? { value: (i * 7 + g.turn) % 56 } : input === "cities" ? { value: Math.min(9, 5 + (i % 5)) } : {}),
           choice: "advance",
+          held: [],
         }),
       ),
     );

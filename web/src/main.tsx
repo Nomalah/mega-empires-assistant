@@ -6,6 +6,7 @@ import "@fontsource/cinzel/700.css";
 import "./styles.css";
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
+import { Dealer } from "./Dealer.tsx";
 import { Display } from "./Display.tsx";
 import { currentPath, FRAMED } from "./env.ts";
 import { Home } from "./Home.tsx";
@@ -35,6 +36,7 @@ function App() {
 
 function Screen({ page, code }: { page?: string; code?: string }) {
   if (page === "play" && code) return <Play code={code} />;
+  if (page === "dealer" && code) return <Dealer code={code} />;
   if (page === "display" && code) return <Display code={code} />;
   if (page === "host") return code ? <HostPanel code={code} /> : <HostLogin />;
   return __TRIAL__ ? <TrialHome /> : <Home />;

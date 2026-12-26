@@ -182,6 +182,7 @@ test("skipping without cities is decided each turn, before Trade Cards", () => {
 
   // Everyone loses their cities during the turn: the rest of it is still played.
   g.phase = at("Calamity Resolution");
+  delete g.step;
   cities(0);
   advance(g, c, 0);
   assert.equal(g.phase, at("Special Abilities"));
@@ -202,7 +203,12 @@ test("trade cards are dealt and then bought in order of cities, block by block",
   const lines = () => cardLines(g).map((line) => line.map((p) => p.empire));
   assert.equal(g.step, "deal");
   assert.deepEqual(lines(), [["minoa", "assyria"]]);
-  assert.deepEqual(waitingFor(g, c), []);
+  // The dealer marks each player, and someone without cities gets nothing.
+  assert.ok(find("saba").confirmed);
+  for (const empire of ["minoa", "assyria"]) {
+    assert.deepEqual(waitingFor(g, c).map((p) => p.empire), [empire]);
+    confirm(g, c, empire, {});
+  }
 
   advance(g, c, 0);
   assert.ok(isBuying(g));

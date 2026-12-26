@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { empiresIn, ERAS, MAX_CITIES, MAX_TOKENS, PHASES, SETS } from "../../shared/data.ts";
 import { astCities, empireName, eraAt, lastSpace, isBuying, nextRequirement, phaseTitle, TRADE_CARDS_PHASE, waitingFor, type Player, type PublicGame } from "../../shared/game.ts";
-import { call, getHostName, getHostToken, useAction, useGame } from "./api.ts";
+import { getCalamity } from "../../shared/calamities.ts";
+import { askedForStock, calamitiesIn, choosing, currentCalamity, currentHeld, currentRevolt, isEventStep } from "../../shared/resolution.ts";
+import { paceOf } from "../../shared/recap.ts";
+import { call, getHostName, getHostToken, serverNow, useAction, useGame } from "./api.ts";
 import { setupFor } from "../../shared/setups.ts";
 import { link, PROJECTOR_TAB } from "./env.ts";
 import { EmpireMap } from "./EmpireMap.tsx";
 import { canPush, turnOnPush } from "./push.ts";
-import { ring, TradeTimer } from "./Timer.tsx";
+import { eventText, namer, VictimPicker } from "./Events.tsx";
+import { RulesButton } from "./Rules.tsx";
+import { BreakTimer, minutesAndSeconds, ring, timeOfDay, TradeTimer, useNow } from "./Timer.tsx";
 import { Bar, GameStatus, Problem, Steps } from "./ui.tsx";
 
 export type HostAct = (body: object) => Promise<boolean>;
@@ -32,6 +37,14 @@ export function HostButtons({ game, busy, act }: { game: PublicGame; busy: boole
     );
   if (game.status === "picking")
     return <button class="primary" disabled={busy || picked === 0} onClick={() => void act({ type: "start" })}>Start with {picked} {picked === 1 ? "player" : "players"}</button>;
+  if (game.break)
+    return (
+      <>
+        <BreakTimer game={game} onEnd={() => ring()} />
+        <button disabled={busy} onClick={() => void act({ type: "break", minutes: Math.max(0, Math.ceil((game.break!.until - serverNow()) / 60_000)) + 5 })}>+5 min</button>
+        <button class="primary" disabled={busy} onClick={() => void act({ type: "endBreak" })}>Carry on</button>
+      </>
+    );
   return (
     <>
       {game.status === "playing" && trading && (
@@ -42,14 +55,112 @@ export function HostButtons({ game, busy, act }: { game: PublicGame; busy: boole
           <button disabled={busy} onClick={() => void act({ type: "addTime", minutes: 5 })}>+5 min</button>
         </>
       )}
+      {game.status === "playing" && <BreakMenu busy={busy} act={act} />}
+      {game.status === "finished" && game.record && <button disabled={busy} onClick={() => void act({ type: "showBoards", on: !game.boards })}>{game.boards ? "Show the recap" : "Show the boards"}</button>}
       {game.canGoBack && <button disabled={busy} onClick={() => void act({ type: "back", ...at })}>Go back</button>}
-      {waiting > 0 && !__TRIAL__ && <button disabled={busy} onClick={() => void act({ type: "nudge" })}>Remind {waiting}</button>}
+      {waiting > 0 && game.step !== "deal" && !__TRIAL__ && <button disabled={busy} onClick={() => void act({ type: "nudge" })}>Remind {waiting}</button>}
       {game.status === "playing" && (
         <button class={waiting ? "" : "primary"} disabled={busy} onClick={() => void act({ type: "next", ...at })}>
           {trading ? "End trading" : isBuying(game) ? "Start trading" : game.phase === TRADE_CARDS_PHASE ? "Cards are dealt" : waiting ? `Go on without ${waiting}` : "Next phase"}
         </button>
       )}
     </>
+  );
+}
+
+function BreakMenu({ busy, act }: { busy: boolean; act: HostAct }) {
+  return (
+    <select aria-label="Take a break" disabled={busy} value="" onChange={(e) => {
+      const minutes = Number(e.currentTarget.value);
+      e.currentTarget.value = "";
+      if (minutes) void act({ type: "break", minutes });
+    }}>
+      <option value="">Break…</option>
+      {[5, 10, 15, 20, 30, 45, 60, 90].map((n) => <option key={n} value={n}>{n} minutes</option>)}
+    </select>
+  );
+}
+
+/** The tax revolt or calamity being resolved, for a game master to correct it or answer for someone. */
+function EventPanel({ game, busy, act }: { game: PublicGame; busy: boolean; act: HostAct }) {
+  const [missed, setMissed] = useState({ empire: "", id: "" });
+  if (!isEventStep(game) || game.status !== "playing") return null;
+  const nameOf = namer(game);
+  const revolt = currentRevolt(game);
+  const calamity = currentCalamity(game);
+  const held = currentHeld(game);
+  const chooser = choosing(game);
+  const events = revolt ? [revolt] : held.filter((h) => getCalamity(h.id).beneficiary && h.done.length === 0);
+  const event = calamity?.id ?? revolt?.empire ?? game.step;
+  const major = calamitiesIn(game).filter((c) => game.step === "minor" || c.kind !== "minor");
+  return (
+    <section class="sheet event-panel">
+      <div class="row">
+        <h2>{calamity?.name ?? (revolt ? "Tax revolt" : game.step === "minor" ? "Minor calamities" : "Calamities")}</h2>
+        <button disabled={busy} onClick={() => void act({ type: "skipEvent", event })}>{revolt ? "Cancel this revolt" : game.step === "minor" ? "End the minor calamities" : "Skip this calamity"}</button>
+      </div>
+      <p>{eventText(game, nameOf)}</p>
+      {calamity && <p>{calamity.text}</p>}
+      {askedForStock(game).length > 0 && <p><strong>{askedForStock(game).map(nameOf).join(", ")}</strong> can enter their stock on their phone, or you can pick the beneficiary here.</p>}
+      <div class="row">
+        {events.map((h) => (
+          <label class="check" key={h.empire}>
+            Beneficiary for {nameOf(h.empire)}
+            <select disabled={busy} value={h.gains === undefined ? "?" : (h.gains ?? "")} onChange={(e) => void act({ type: "beneficiary", victim: h.empire, empire: e.currentTarget.value || null })}>
+              {h.gains === undefined && <option value="?">Not decided yet</option>}
+              <option value="">Nobody</option>
+              {game.players.filter((p) => p.empire !== h.empire).map((p) => <option key={p.empire} value={p.empire}>{nameOf(p.empire)}</option>)}
+            </select>
+          </label>
+        ))}
+      </div>
+      {chooser && (
+        <details><summary>Choose for {nameOf(chooser.empire)}</summary>
+          <VictimPicker key={chooser.empire} game={game} held={chooser} busy={busy} nameOf={nameOf} onChoose={(victims) => void act({ type: "confirmFor", empire: chooser.empire, turn: game.turn, step: game.step, victims })} />
+        </details>
+      )}
+      {!revolt && (
+        <details><summary>Add a calamity someone forgot</summary>
+          <div class="row">
+            <select aria-label="Player" value={missed.empire} onChange={(e) => setMissed({ ...missed, empire: e.currentTarget.value })}>
+              <option value="">Player…</option>{game.players.map((p) => <option key={p.empire} value={p.empire}>{nameOf(p.empire)}</option>)}
+            </select>
+            <select aria-label="Calamity" value={missed.id} onChange={(e) => setMissed({ ...missed, id: e.currentTarget.value })}>
+              <option value="">Calamity…</option>{major.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <button disabled={busy || !missed.empire || !missed.id} onClick={() => void act({ type: "addCalamity", ...missed }).then((ok) => ok && setMissed({ empire: "", id: "" }))}>Add</button>
+          </div>
+        </details>
+      )}
+    </section>
+  );
+}
+
+const length = (seconds: number) => (seconds >= 3600 ? `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min` : minutesAndSeconds(Math.round(seconds)));
+
+/** How long phases and turns take, and when the game can end. Only game masters see this. */
+function PacePanel({ game }: { game: PublicGame }) {
+  const now = useNow();
+  if (game.status !== "playing") return null;
+  const { turn, average, phases, turnsLeft, endsAt } = paceOf(game, game.config, now);
+  const longest = Math.max(1, ...phases.map((p) => p.average ?? 0));
+  return (
+    <section class="pace">
+      <h2>Pace</h2>
+      <p>This turn: <strong>{length(turn)}</strong>{average !== null && <>, usually <strong>{length(average)}</strong></>}</p>
+      <p>{turnsLeft === 1 ? "This can be the last turn." : `At least ${turnsLeft} turns to go, with this one.`}{endsAt !== null && <> At this pace the game ends at <strong>{timeOfDay(endsAt)}</strong> at the earliest.</>}</p>
+      {average !== null && (
+        <details>
+          <summary>Time for each phase</summary>
+          <table>
+            <thead><tr><th>Phase</th><th>Last</th><th>Average</th></tr></thead>
+            <tbody>{phases.map((p, i) => p.average !== null && (
+              <tr key={i}><td>{i + 1}. {PHASES[i]!.name}</td><td>{length(p.last!)}</td><td class="meter" style={{ "--part": p.average / longest }}>{length(p.average)}</td></tr>
+            ))}</tbody>
+          </table>
+        </details>
+      )}
+    </section>
   );
 }
 
@@ -150,6 +261,8 @@ export function HostPanel({ code }: { code: string }) {
           )}
         </div>
         <div class="row">
+          <RulesButton game={game} />
+          {game.status === "playing" && <a class={`button ${game.phase === TRADE_CARDS_PHASE ? "primary" : ""}`} href={link(`/dealer/${code}`)}>Deal cards</a>}
           <a class="button" href={link(`/display/${code}`)} target={PROJECTOR_TAB}>Open projector</a>
           <HostButtons game={game} busy={busy} act={act} />
         </div>
@@ -158,6 +271,7 @@ export function HostPanel({ code }: { code: string }) {
       <Problem>{error}</Problem>
       <HelpRequests game={game} busy={busy} act={act} />
       <RejoinRequests game={game} busy={busy} act={act} />
+      <EventPanel game={game} busy={busy} act={act} />
       <div class="host-body">
         <section class="sheet">
           {game.players.length > 0 ? (
@@ -205,6 +319,7 @@ function People({ game, busy, act }: { game: PublicGame; busy: boolean; act: Hos
     <aside class="sheet">
       <h2>Players ({game.people.length})</h2>
       {!__TRIAL__ && <HostAlerts code={game.code} />}
+      <PacePanel game={game} />
       <ul class="list">
         {game.people.map((person) => (
           <li key={person.id}>
@@ -228,6 +343,12 @@ function People({ game, busy, act }: { game: PublicGame; busy: boolean; act: Hos
         ))}
       </ul>
       {game.status === "playing" && (
+        <label class="check">
+          <input type="checkbox" checked={game.config.moments !== false} disabled={busy} onChange={(e) => void act({ type: "moments", on: e.currentTarget.checked })} />
+          Show new ages and major calamities large on the projector
+        </label>
+      )}
+      {game.status === "playing" && (
         <div class="row end">
           {ending ? (
             <><button class="primary" disabled={busy} onClick={() => void act({ type: "finish" })}>End the game now</button><button onClick={() => setEnding(false)}>Keep playing</button></>
@@ -245,7 +366,9 @@ function EmpireRow({ game, p, player, busy, act }: { game: PublicGame; p: Player
   const input = PHASES[game.phase]!.input;
   const name = empireName(p.empire);
   const waiting = waitingFor(game, config).includes(p);
-  const confirm = (extra: object) => void act({ type: "confirmFor", empire: p.empire, ...extra });
+  const confirm = (extra: object) => void act({ type: "confirmFor", empire: p.empire, turn: game.turn, step: game.step, ...extra });
+  // The panel above the table answers for someone who has to choose, or has to count their stock.
+  const elsewhere = isEventStep(game) && (askedForStock(game).includes(p.empire) || choosing(game)?.empire === p.empire);
   const number = (field: "census" | "cities" | "ast", max: number, min = 0) => (
     <input
       type="number"
@@ -265,13 +388,15 @@ function EmpireRow({ game, p, player, busy, act }: { game: PublicGame; p: Player
       <td><input type="checkbox" aria-label={`${name} holds Military`} checked={p.military} onChange={(e) => void act({ type: "edit", empire: p.empire, patch: { military: e.currentTarget.checked } })} /></td>
       <td><input type="checkbox" aria-label={`${name} owns Wonder of the World`} checked={!!p.wonder} onChange={(e) => void act({ type: "edit", empire: p.empire, patch: { wonder: e.currentTarget.checked } })} /></td>
       <td><div class="row">
-        {p.confirmed || !waiting ? "" : input === "ast" ? (
+        {p.confirmed || !waiting || elsewhere || game.break ? "" : input === "ast" ? (
             <>
               <button disabled={busy || astCities(p) < nextRequirement(p, config).cities} onClick={() => confirm({ choice: "advance" })}>Forward</button>
               <button disabled={busy} onClick={() => confirm({ choice: "stay" })}>Stay</button>
             </>
         ) : (
-          <button disabled={busy} onClick={() => confirm(input === "census" ? { value: p.census ?? 0 } : input === "cities" ? { value: p.cities } : {})}>Confirm</button>
+          <button disabled={busy} onClick={() => confirm(input === "census" ? { value: p.census ?? 0 } : input === "cities" ? { value: p.cities } : input === "calamities" ? { held: [] } : { back: 1 })}>
+            {game.step === "deal" ? "Dealt" : input === "calamities" ? "No calamities" : "Confirm"}
+          </button>
         )}
       </div></td>
     </tr>
