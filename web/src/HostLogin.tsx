@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { empiresIn, PHASES, SETS, type SetId } from "../../shared/data.ts";
-import type { Config } from "../../shared/game.ts";
-import { call, setHostToken, useAction } from "./api.ts";
+import { DEFAULT_TRADE_MINUTES, MAX_TRADE_MINUTES, TRADE_CARDS_PHASE, TRADE_PHASE, type Config } from "../../shared/game.ts";
+import { call, getHostName, setHostName, setHostToken, useAction } from "./api.ts";
 import { isPhone, link, PROJECTOR_TAB } from "./env.ts";
 import { Problem } from "./ui.tsx";
 
@@ -33,6 +33,7 @@ async function openGame(find: () => Promise<{ code: string; hostToken: string }>
 
 export function HostLogin() {
   const [password, setPassword] = useState("");
+  const [name, setName] = useState(getHostName);
   const [games, setGames] = useState<Summary[] | null>(null);
   const [creating, setCreating] = useState(false);
   const { busy, error, run } = useAction();
@@ -40,6 +41,7 @@ export function HostLogin() {
   const logIn = () =>
     run(async () => {
       const result = await call<{ games: Summary[] }>("/host/login", { password });
+      if (!__TRIAL__) setHostName(name.trim());
       setGames(result.games);
       setCreating(result.games.length === 0);
     });
@@ -59,10 +61,14 @@ export function HostLogin() {
           }}
         >
           <label>
+            Your name
+            <input value={name} maxLength={24} autoComplete="given-name" onInput={(e) => setName(e.currentTarget.value)} />
+          </label>
+          <label>
             Host password
             <input type="password" autoComplete="current-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} />
           </label>
-          <button class="primary" disabled={busy || !password}>Log in</button>
+          <button class="primary" disabled={busy || !password || !name.trim()}>Log in</button>
           <Problem>{error}</Problem>
         </form>
       </main>
@@ -97,6 +103,7 @@ function Setup({ password }: { password: string }) {
     movement: "together",
     autoAdvance: true,
     skipWithoutCities: true,
+    tradeMinutes: DEFAULT_TRADE_MINUTES,
   });
   const { busy, error, run } = useAction();
 
@@ -137,6 +144,14 @@ function Setup({ password }: { password: string }) {
           <label class="check"><input type="radio" name="move" checked={rules.movement === "ordered"} onChange={() => setRules({ ...rules, movement: "ordered" })} />One at a time, in census order</label>
         </fieldset>
 
+        <fieldset>
+          <legend>Trade timer</legend>
+          <label class="check">
+            <input type="number" min={1} max={MAX_TRADE_MINUTES} required value={rules.tradeMinutes} onInput={(e) => setRules({ ...rules, tradeMinutes: e.currentTarget.valueAsNumber })} />
+            minutes
+          </label>
+        </fieldset>
+
         <fieldset class="all">
           <legend>Phases players confirm</legend>
           <label class="check">
@@ -148,7 +163,7 @@ function Setup({ password }: { password: string }) {
             Skip phases 6 to 12 while nobody has a city
           </label>
           <div class="columns">
-            {PHASES.map((p, i) => (
+            {PHASES.map((p, i) => i !== TRADE_PHASE && (
               <label class="check" key={p.name}>
                 <input
                   type="checkbox"
@@ -156,7 +171,7 @@ function Setup({ password }: { password: string }) {
                   disabled={!!p.input}
                   onChange={() => setRules({ ...rules, confirm: rules.confirm.with(i, !rules.confirm[i]) })}
                 />
-                {i + 1}. {p.name}
+                {i + 1}. {i === TRADE_CARDS_PHASE ? "Buying trade cards" : p.name}
               </label>
             ))}
           </div>

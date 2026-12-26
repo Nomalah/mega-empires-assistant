@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
-import { getEmpire, markerNumber } from "../../shared/data.ts";
+import { getEmpire, markerNumber, PHASES } from "../../shared/data.ts";
+import { currentStep, stepNumber, type GameState } from "../../shared/game.ts";
 import type { Block } from "../../shared/setups.ts";
 import { asset, link } from "./env.ts";
 
@@ -51,6 +52,17 @@ export const Bar = ({ empire, player, done }: Piece) => (
     <Swatch empire={empire} />
   </span>
 );
+
+/** The lettered steps of the current phase, with the current one marked where the app knows it. */
+export function Steps({ game }: { game: GameState }) {
+  const { steps } = PHASES[game.phase]!;
+  if (!steps) return null;
+  return (
+    <ul class="steps-now">
+      {steps.map((name, i) => <li key={name} data-now={i === currentStep(game) ? "" : undefined}><b>{stepNumber(game.phase, i)}</b> {name}</li>)}
+    </ul>
+  );
+}
 
 const STAR = Array.from({ length: 16 }, (_, i) => {
   const reach = i % 2 === 1 ? 29 : i % 4 === 0 ? 50 : 43;

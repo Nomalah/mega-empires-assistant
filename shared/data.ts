@@ -99,31 +99,35 @@ export type Input = "census" | "cities" | "ast";
 export interface Phase {
   name: string;
   todo: string;
+  /** The rulebook's names for the lettered parts of the phase. */
+  steps?: string[];
   input?: Input;
   /** Whether players confirm this phase by default. Otherwise the host moves it on. */
   confirm: boolean;
 }
 
 export const PHASES: Phase[] = [
-  { name: "Tax Collection", todo: "Move 2 tokens from stock to treasury for each city.", confirm: true },
+  { name: "Tax Collection", steps: ["Tax Collection", "Tax Revolts"], todo: "Move 2 tokens from stock to treasury for each city.", confirm: true },
   {
     name: "Population Expansion",
+    steps: ["Population Expansion", "Census"],
     todo: "Expand your population, then count your tokens on the board. Leave out cities and ships.",
     input: "census",
     confirm: true,
   },
   { name: "Movement", todo: "Build or maintain ships, then move your tokens.", confirm: true },
-  { name: "Conflict", todo: "Resolve your token conflicts, then your city attacks.", confirm: true },
+  { name: "Conflict", steps: ["Token Conflicts", "City Attacks"], todo: "Resolve your token conflicts, then your city attacks.", confirm: true },
   {
     name: "City Construction",
+    steps: ["City Construction", "Remove Surplus Population", "Check for City Support"],
     todo: "Build cities, remove surplus population and check city support. Then count your cities.",
     input: "cities",
     confirm: true,
   },
-  { name: "Trade Cards", todo: "Take one trade card for each city.", confirm: false },
-  { name: "Trade", todo: "Trade with other players. Confirm when you have finished trading.", confirm: true },
+  { name: "Trade Cards", steps: ["Deal Trade Cards", "Additional Purchases"], todo: "Take one trade card for each city.", confirm: true },
+  { name: "Trade", todo: "Trade with other players until the time is up.", confirm: false },
   { name: "Calamity Selection", todo: "Work out which calamities you keep.", confirm: false },
-  { name: "Calamity Resolution", todo: "Calamities are resolved in order.", confirm: false },
+  { name: "Calamity Resolution", steps: ["Minor Calamities", "Major Calamities"], todo: "Calamities are resolved in order.", confirm: false },
   { name: "Special Abilities", todo: "Use any special abilities you have.", confirm: true },
   {
     name: "City Support",
@@ -131,8 +135,8 @@ export const PHASES: Phase[] = [
     input: "cities",
     confirm: true,
   },
-  { name: "Civilization Advances", todo: "Buy your civilization advances.", confirm: true },
-  { name: "A.S.T.", todo: "Check whether your marker moves.", input: "ast", confirm: true },
+  { name: "Civilization Advances", steps: ["Civilization Advances Acquisition", "Discard Excess Trade Cards"], todo: "Buy your civilization advances.", confirm: true },
+  { name: "A.S.T.", steps: ["Move Succession Markers", "Return Trade Cards to Stacks", "Determine Victory"], todo: "Markers move by themselves. You're only asked about your civilization advances.", input: "ast", confirm: true },
 ];
 
 export interface Era {

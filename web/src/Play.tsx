@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ERAS, getEmpire, MAX_CITIES, MAX_TOKENS, PHASES } from "../../shared/data.ts";
 import {
-  empireName, endNotice, eraAt, lastSpace, movementOrder, MOVEMENT_PHASE, mustGoBack, nextRequirement, waitingFor,
-  type AstChoice, type Player, type PublicGame,
+  astCities, cardLines, empireName, endNotice, eraAt, isAutomatic, isBuying, movementOrder, MOVEMENT_PHASE, needsConfirm, nextRequirement, phaseTitle, taxOutlook, todo,
+  TAX_PHASE, TRADE_CARDS_PHASE, waitingFor, type AstChoice, type Player, type PublicGame,
 } from "../../shared/game.ts";
 import { blocksOf } from "../../shared/setups.ts";
 import { ApiError, call, getSeat, setSeat, useAction, useGame, useWakeLock, type Seat } from "./api.ts";
 import { asset } from "./env.ts";
 import { canPush, isInstalled, isIos, turnOnPush } from "./push.ts";
 import { EmpireMap, mapBox } from "./EmpireMap.tsx";
-import { BlockSymbol, GameStatus, Marker, Problem, retryImage, Stepper } from "./ui.tsx";
+import { TradeTimer } from "./Timer.tsx";
+import { BlockSymbol, GameStatus, Marker, Problem, retryImage, Stepper, Steps } from "./ui.tsx";
 
 export function Play({ code }: { code: string }) {
   const [seat, setSeatState] = useState(() => getSeat(code));
@@ -46,19 +47,28 @@ export function Play({ code }: { code: string }) {
       {!online && <p class="offline" role="status">Connection lost. Trying again…</p>}
       <header class="who">
         {me.empire && <Marker empire={me.empire} />}
-        <strong>{me.empire ? empireName(me.empire) : me.name}</strong>
-        <span>{me.empire && me.name}<br />{code}</span>
+        <div>
+          <strong>{me.empire ? empireName(me.empire) : me.name}</strong>
+          <small>{me.empire ? me.name : `Game ${code}`}</small>
+        </div>
+        {!me.help && <button disabled={busy} onClick={() => void act({ type: "help", on: true })}>Get help</button>}
       </header>
+      {me.help && (
+        <div class="notice row">
+          <p><strong>{me.help.by === null ? "The game masters know you need help." : `${me.help.by} is coming to help you.`}</strong></p>
+          <button disabled={busy} onClick={() => void act({ type: "help", on: false })}>Cancel</button>
+        </div>
+      )}
       {me.empire && <img class="portrait" src={asset(`graphics/empires/${me.empire}.webp`)} alt="" onError={retryImage} />}
       {game.status === "finished" ? (
         <><h1>The game is over</h1><p>Count your victory points.</p></>
       ) : game.status === "playing" && player ? (
-        <Turn key={`${game.turn}-${game.phase}`} game={game} player={player} busy={busy} act={act} />
+        <Turn key={`${game.turn}-${game.phase}-${game.step}`} game={game} player={player} busy={busy} act={act} />
       ) : (
         <WaitingRoom game={game} me={seat.id} busy={busy} act={act} />
       )}
       <Problem>{error}</Problem>
-      {game.status !== "finished" && !__TRIAL__ && <Alerts code={code} token={seat.token} />}
+      {game.status !== "finished" && !__TRIAL__ && <Alerts code={code} token={seat.token} brief={game.status === "playing"} />}
       {(game.status === "lobby" || game.status === "picking") && (
         <button class="link" disabled={busy} onClick={() => void act({ type: "leave" }).then((ok) => ok && keep(null))}>Leave this game</button>
       )}
@@ -219,6 +229,14 @@ function Turn({ game, player, busy, act }: { game: PublicGame; player: Player; b
   const need = nextRequirement(player, config);
   const notice = endNotice(game, config);
   const block = blocksOf(game.players.map((p) => p.empire)).get(player.empire);
+  const buying = isBuying(game);
+  const title = phaseTitle(game);
+  const nameOf = (p: Player) => {
+    const name = game.people.find((x) => x.empire === p.empire)?.name;
+    return name ? `${name} (${empireName(p.empire)})` : empireName(p.empire);
+  };
+  const line = cardLines(game).find((l) => l.includes(player)) ?? [];
+  const inLine = line.indexOf(player);
   const wasMyTurn = useRef(false);
   useWakeLock();
   useEffect(() => {
@@ -234,44 +252,56 @@ function Turn({ game, player, busy, act }: { game: PublicGame; player: Player; b
     <>
       {notice && <p class="notice">{notice}</p>}
       <section class="sheet">
-      <p class="tab">Turn {game.turn} · Phase {game.phase + 1}</p>
-      <h1>{phase.name}</h1>
-      <p class="todo">{phase.todo}</p>
+      <p class="tab">Turn {game.turn} · Phase {title.number}</p>
+      <h1>{title.name}</h1>
+      <Steps game={game} />
+      {game.phase === TRADE_CARDS_PHASE && <p class="hold">Don't trade yet. Trading starts in the next phase.</p>}
+      {game.tradeEndsAt !== undefined && <TradeTimer game={game} onEnd={() => navigator.vibrate?.([400, 200, 400, 200, 400])} />}
+      {game.phase !== TAX_PHASE && game.step !== "deal" && phase.input !== "ast" && <p class="todo">{todo(game)}</p>}
       {game.phase === MOVEMENT_PHASE && <p class="big">You move <b>{place}</b> of {order.length}</p>}
-      {game.phase === 0 && player.cities > 0 && <p class="big"><b>{player.cities * 2}</b> tokens at the normal tax rate</p>}
-      {phase.name === "Trade Cards" && <p class="big"><b>{player.cities}</b> trade cards{block && <> from the <BlockSymbol block={block} /> {block} block</>}</p>}
+      {game.phase === TAX_PHASE && player.cities > 0 && <Tax player={player} />}
+      {game.step === "deal" && (
+        player.cities === 0 ? <p>You have no cities, so you get no trade cards.</p>
+          : <p class="big"><b>{player.cities}</b> trade {player.cities === 1 ? "card" : "cards"}{block && <> from the <BlockSymbol block={block} /> {block} block</>}</p>
+      )}
+      {buying && block && <p>Buy from the <BlockSymbol block={block} /> {block} block.</p>}
+      {inLine >= 0 && !player.confirmed && game.phase === TRADE_CARDS_PHASE && (
+        <p class="line">
+          {inLine === 0 ? <strong>You're first in line.</strong> : <><strong>{nameOf(line[inLine - 1]!)}</strong> is just before you.</>}
+          {" "}<small>You're {inLine + 1} of {line.length}{block && ` in the ${block} block`}.</small>
+        </p>
+      )}
 
-      {!config.confirm[game.phase] ? (
-        <p class="waiting">The host moves this phase on.</p>
+      {!needsConfirm(game, config) ? (
+        game.tradeEndsAt === undefined && <p class="waiting">The host moves this phase on.</p>
       ) : player.confirmed ? (
         <div class="done">
-          <p><strong>You're done.</strong> Waiting for {others}.</p>
-          <button disabled={busy} onClick={() => void act({ type: "unconfirm" })}>Change my answer</button>
+          {phase.input === "ast" && (
+            <p><strong>
+              {player.choice === "advance" ? "Your marker moves forward one space."
+                : player.choice === "back" ? "You have no cities, so your marker moves back one space."
+                : astCities(player) < need.cities ? `You stay where you are. The next space needs ${need.cities} cities, and you have ${astCities(player)}.`
+                : "You stay where you are."}
+            </strong></p>
+          )}
+          {game.phase === TAX_PHASE && player.cities === 0 && <p><strong>You have no cities, so you have no tax to collect.</strong> There's nothing for you to do.</p>}
+          <p>{phase.input !== "ast" && !isAutomatic(game, config, player) && <strong>You're done. </strong>}{waiting.length > 0 && `Waiting for ${others}.`}</p>
+          {!isAutomatic(game, config, player) && <button disabled={busy} onClick={() => void act({ type: "unconfirm" })}>Change my answer</button>}
         </div>
       ) : !myTurn ? (
-        <p class="waiting">{empireName(waiting[0]!.empire)} is moving. You'll be told when it's your turn.</p>
+        <p class="waiting">{nameOf(waiting.find((p) => line.includes(p)) ?? waiting[0]!)} is {buying ? "buying" : "moving"}. You'll be told when it's your turn.</p>
       ) : phase.input === "ast" ? (
         <div class="stack">
-          <p>
-            To move into or within the {need.era.name} you need{" "}
-            {need.cities === 0 ? "nothing" : <strong>{need.cities} cities{need.also && ` and ${need.also}`}</strong>}. You have {player.cities}{" "}
-            {player.cities === 1 ? "city" : "cities"}.
-          </p>
-          {mustGoBack(player, config) ? (
-            <button class="primary" disabled={busy} onClick={() => choose("back")}>No cities: move back one space</button>
-          ) : (
-            <>
-              <button class="primary" disabled={busy || player.cities < need.cities || player.ast >= lastSpace(player.empire, config)} onClick={() => choose("advance")}>I meet this, move me forward</button>
-              <button disabled={busy} onClick={() => choose("stay")}>I stay where I am</button>
-            </>
-          )}
+          <p>You have enough cities to enter the {need.era.name}. Do you also have <strong>{need.also}</strong>?</p>
+          <button class="primary" disabled={busy} onClick={() => choose("advance")}>Yes, move me forward</button>
+          <button disabled={busy} onClick={() => choose("stay")}>No, I stay where I am</button>
         </div>
       ) : (
         <form class="stack" onSubmit={(e) => { e.preventDefault(); confirm(phase.input ? { value } : {}); }}>
           {phase.input === "census" && <Stepper label="Population on the board" value={value} max={MAX_TOKENS} onChange={setValue} />}
           {phase.input === "cities" && <Stepper label="Cities on the board" value={value} max={MAX_CITIES} onChange={setValue} />}
           <button class="primary" disabled={busy}>
-            {phase.input === "census" ? `Confirm ${value} population` : phase.input === "cities" ? `Confirm ${value} ${value === 1 ? "city" : "cities"}` : "I'm finished"}
+            {phase.input === "census" ? `Confirm ${value} population` : phase.input === "cities" ? `Confirm ${value} ${value === 1 ? "city" : "cities"}` : buying ? "I'm done buying, or I pass" : "I'm finished"}
           </button>
         </form>
       )}
@@ -283,26 +313,61 @@ function Turn({ game, player, busy, act }: { game: PublicGame; player: Player; b
         <div><dt>Cities</dt><dd>{player.cities}</dd></div>
         <div class="era"><dt>A.S.T.</dt><dd>{ERAS[eraAt(player.empire, player.ast, config)]!.short}</dd></div>
       </dl>
-      <label class="check">
-        <input type="checkbox" checked={player.military} disabled={busy} onChange={(e) => void act({ type: "military", on: e.currentTarget.checked })} />
-        I hold Military, so I move after everyone without it
-      </label>
+      <div class="owned">
+        <label class="check">
+          <input type="checkbox" checked={player.military} disabled={busy} onChange={(e) => void act({ type: "military", on: e.currentTarget.checked })} />
+          <span>Military<small>I move last</small></span>
+        </label>
+        <label class="check">
+          <input type="checkbox" checked={!!player.wonder} disabled={busy} onChange={(e) => void act({ type: "wonder", on: e.currentTarget.checked })} />
+          <span>Wonder of the World<small>One more city on the A.S.T.</small></span>
+        </label>
+      </div>
     </>
   );
 }
 
-function Alerts({ code, token }: { code: string; token: string }) {
+/** The tax to pay, with a warning about a tax revolt. The app doesn't know the stock, so the player can enter it. */
+function Tax({ player }: { player: Player }) {
+  const [stock, setStock] = useState<number | null>(null);
+  const { due, risk, revolting } = taxOutlook(player, stock);
+  const cities = (n: number) => `${n} ${n === 1 ? "city" : "cities"}`;
+  return (
+    <>
+      <p class="todo">Move <b>{due}</b> tokens from stock to treasury, 2 for each city.</p>
+      <label class="stock">
+        Tokens in your stock
+        <input type="number" inputMode="numeric" min={0} max={MAX_TOKENS} placeholder="–" onInput={(e) => setStock(e.currentTarget.value === "" ? null : Math.max(0, e.currentTarget.valueAsNumber))} />
+      </label>
+      {risk === "certain" ? (
+        <div class="hold" role="alert">
+          <p class="big">Tax revolt</p>
+          <p>You can't pay in full, so {revolting === player.cities ? (revolting === 1 ? "your city revolts" : "all your cities revolt") : `${cities(revolting!)} of ${player.cities} ${revolting === 1 ? "revolts" : "revolt"}`}. Move all your stock to treasury and tell everyone.</p>
+          <p>Democracy prevents the revolt. Coinage can lower your tax by 1 token per city.</p>
+        </div>
+      ) : risk === "none" ? (
+        <p>You can pay this, so there's no tax revolt.</p>
+      ) : risk === "likely" ? (
+        <p class="caution"><strong>A tax revolt looks likely.</strong> With {player.census} tokens on the board at your last count, you had at most {MAX_TOKENS - player.census!} in stock. Enter your stock to be sure.</p>
+      ) : (
+        <p class="caution">With fewer than {due} tokens in stock you face a tax revolt: every city you can't fully pay for revolts.</p>
+      )}
+    </>
+  );
+}
+
+function Alerts({ code, token, brief }: { code: string; token: string; brief: boolean }) {
   const [on, setOn] = useState(false);
   const { busy, error, run } = useAction();
   const enable = () => run(() => turnOnPush(code, token)).then((ok) => ok && setOn(true));
   useEffect(() => {
     if (canPush && Notification.permission === "granted") void enable();
   }, [code, token]);
-  if (!canPush) return <p class="quiet">This browser can't show notifications, so keep this page open.</p>;
+  if (!canPush) return brief ? null : <p class="quiet">This browser can't show notifications, so keep this page open.</p>;
   if (on) return null;
   return (
-    <div class="notice">
-      <p>Get a notification when the game needs you.</p>
+    <div class="alerts">
+      {!brief && <p>Get a notification when the game needs you.</p>}
       <button disabled={busy} onClick={() => void enable()}>Turn on notifications</button>
       <Problem>{error}</Problem>
     </div>

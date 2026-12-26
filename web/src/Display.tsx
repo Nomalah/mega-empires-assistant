@@ -2,13 +2,14 @@ import qrcode from "qrcode-generator";
 import { Fragment } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { ERAS, getEmpire, MAX_CITIES, PHASES, trackOf } from "../../shared/data.ts";
-import { empireName, endNotice, eraAt, isSkipped, movementOrder, waitingFor, type Player, type PublicGame } from "../../shared/game.ts";
+import { empireName, endNotice, eraAt, isBuying, isSkipped, movementOrder, needsConfirm, todo, TRADE_CARDS_PHASE, waitingFor, type Player, type PublicGame } from "../../shared/game.ts";
 import { blocksOf, type Block } from "../../shared/setups.ts";
 import { useGame, useWakeLock } from "./api.ts";
 import { asset, FRAMED, link } from "./env.ts";
 import { EmpireMap, mapBox } from "./EmpireMap.tsx";
+import { minutesAndSeconds, ring, TradeTimer, useNow } from "./Timer.tsx";
 import { SmallProjector } from "./Trial.tsx";
-import { Bar, BlockSymbol, GameStatus, Marker } from "./ui.tsx";
+import { Bar, BlockSymbol, GameStatus, Marker, Steps } from "./ui.tsx";
 
 export function Display({ code }: { code: string }) {
   const { game, online, missing } = useGame(code);
@@ -104,7 +105,7 @@ function Board({ game }: { game: PublicGame }) {
   const waiting = waitingFor(game, config);
   const names = new Map(game.people.map((p) => [p.empire, p.name]));
   const nameOf = (p: Player) => names.get(p.empire) ?? empireName(p.empire);
-  const phase = PHASES[game.phase]!;
+  const buying = isBuying(game);
   const notice = endNotice(game, config);
   return (
     <div class="board" style={{ "--players": players.length }}>
@@ -113,18 +114,24 @@ function Board({ game }: { game: PublicGame }) {
       <Census game={game} names={names} />
       <section class="sequence">
         <div class="now">
-          <p class="turn">Turn {game.turn}<Clock since={game.phaseStartedAt} /></p>
-          <p>
+          <p class="turn">Turn {game.turn}{game.status === "playing" && game.tradeEndsAt === undefined && <Clock since={game.phaseStartedAt} />}</p>
+          {game.status === "playing" && game.tradeEndsAt !== undefined && <TradeTimer game={game} onEnd={FRAMED ? undefined : () => ring()} />}
+          {game.tradeEndsAt === undefined && <p>
             {game.status === "finished" ? "The game is over. Count your victory points."
-              : !config.confirm[game.phase] || waiting.length === 0 || waiting.length === players.length ? phase.todo
+              : buying && waiting.length > 0 ? `Buying now: ${waiting.map(nameOf).join(", ")}`
+              : !needsConfirm(game, config) || waiting.length === 0 || waiting.length === players.length ? todo(game)
               : `Waiting for ${waiting.length <= 5 ? waiting.map(nameOf).join(", ") : `${waiting.length} players`}`}
-          </p>
+          </p>}
+          {game.status === "playing" && game.phase === TRADE_CARDS_PHASE && <p class="final">Don't trade yet</p>}
           {notice && <p class="final">{notice}</p>}
         </div>
         <h2>Sequence of Play</h2>
-        <ol>
+        <ol style={{ gridTemplateRows: PHASES.map((p, i) => `minmax(0, ${i === game.phase ? 1.7 + 0.72 * (p.steps?.length ?? 0) : 1}fr)`).join(" ") }}>
           {PHASES.map((p, i) => (
-            <li key={p.name} style={{ gridRow: i + 1 }} aria-current={i === game.phase ? "step" : undefined}><b>{i + 1}</b>{p.name}</li>
+            <li key={p.name} style={{ gridRow: i + 1 }} aria-current={i === game.phase ? "step" : undefined}>
+              <b>{i + 1}</b>
+              <div>{p.name}{i === game.phase && <Steps game={game} />}</div>
+            </li>
           ))}
           {PHASES.some((_, i) => isSkipped(game, config, i)) && <li class="inactive">Not yet active</li>}
         </ol>
@@ -249,12 +256,6 @@ function Census({ game, names }: PanelProps) {
 }
 
 function Clock({ since }: { since: number }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  const seconds = Math.max(0, Math.floor((now - since) / 1000));
-  const minutes = Math.floor(seconds / 60);
-  return <time class="clock" title="Time in this phase">{minutes}:{String(seconds % 60).padStart(2, "0")}</time>;
+  const seconds = Math.max(0, Math.floor((useNow() - since) / 1000));
+  return <time class="clock" title="Time in this phase">{minutesAndSeconds(seconds)}</time>;
 }

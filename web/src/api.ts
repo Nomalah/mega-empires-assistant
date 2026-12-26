@@ -48,6 +48,13 @@ export const getLastGame = () => read("lastGame");
 export const getHostToken = (code: string) => read(`host:${code}`);
 export const setHostToken = (code: string, token: string) => write(`host:${code}`, token);
 
+export const getHostName = () => read("hostName") ?? "";
+export const setHostName = (name: string) => write("hostName", name);
+
+/** How far the server's clock is ahead of this device's. */
+let ahead = 0;
+export const serverNow = () => Date.now() + ahead;
+
 /** The server sends something at least every 25 seconds, so a longer silence means the connection is dead. */
 const SILENCE = 40_000;
 
@@ -70,7 +77,10 @@ export function useGame(code: string, token?: string, onSignedOut?: () => void) 
       setOnline(true);
       const message = JSON.parse(data);
       if (message.signedOut) onSignedOut?.();
-      else if (!message.ping) setGame(message);
+      else if (!message.ping) {
+        ahead = message.now - Date.now();
+        setGame(message);
+      }
     }
 
     if (__TRIAL__) {

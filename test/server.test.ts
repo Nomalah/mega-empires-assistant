@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { WebSocket } from "ws";
 import { EMPIRES, PHASES, SETS } from "../shared/data.ts";
-import type { PublicGame } from "../shared/game.ts";
+import { isBuying, waitingFor, type PublicGame } from "../shared/game.ts";
 import { createApp } from "../server/app.ts";
 import type { PushMessage } from "../shared/push.ts";
 
@@ -66,14 +66,16 @@ test("30 people play until someone reaches the last space", async () => {
     const g = await view(code);
     if (g.players.some((p) => p.ast >= 16)) break;
     assert.ok(g.turn < 30);
-    if (!config.confirm[g.phase]) {
-      await host({ type: "next", turn: g.turn, phase: g.phase });
+    const waiting = waitingFor(g, g.config).map((p) => p.empire);
+    if (waiting.length === 0) {
+      await host({ type: "next", turn: g.turn, phase: g.phase, step: g.step });
       continue;
     }
     const input = PHASES[g.phase]!.input;
     // Everyone answers at the same moment.
     await Promise.all(
-      people.map(({ token }, i) =>
+      people.map(({ empire, token }, i) =>
+        waiting.includes(empire) &&
         ok(`/games/${code}/act`, {
           token,
           type: "confirm",
@@ -85,7 +87,7 @@ test("30 people play until someone reaches the last space", async () => {
       ),
     );
     const next = await view(code);
-    assert.notEqual(next.phase, g.phase);
+    if (!isBuying(g)) assert.notEqual(next.phase, g.phase);
   }
   const end = await view(code);
   assert.equal(end.turn, 16);
@@ -100,7 +102,7 @@ test("30 people play until someone reaches the last space", async () => {
 
   // Restarting the server keeps the game.
   const again = await run();
-  assert.deepEqual(await again.view(code), end);
+  assert.deepEqual({ ...(await again.view(code)), now: 0 }, { ...end, now: 0 });
 });
 
 test("waiting room, host override and going back", async () => {
@@ -119,13 +121,16 @@ test("waiting room, host override and going back", async () => {
   assert.equal((await post(`/games/${code}/host`, { token: ann, type: "start" })).status, 401);
   const host = (body: object) => ok(`/games/${code}/host`, { token: hostToken, ...body });
   await host({ type: "start" });
-  await act(ann, { type: "confirm", turn: 1, phase: 0 });
-  assert.equal((await view(code)).phase, 0);
-  await host({ type: "next", turn: 1, phase: 0 });
+  // Nobody has a city in the first turn, so there's no tax to collect.
+  await act(ann, { type: "confirm", turn: 1, phase: 1, value: 3 });
   assert.equal((await view(code)).phase, 1);
-  await host({ type: "back" });
+  // Two game masters press the same button at once.
+  const both = (body: object) => Promise.all([1, 2].map(() => post(`/games/${code}/host`, { token: hostToken, ...body })));
+  assert.deepEqual((await both({ type: "next", turn: 1, phase: 1 })).map((r) => r.status).sort(), [200, 409]);
+  assert.equal((await view(code)).phase, 2);
+  assert.deepEqual((await both({ type: "back", turn: 1, phase: 2 })).map((r) => r.status).sort(), [200, 409]);
   const g = await view(code);
-  assert.equal(g.phase, 0);
+  assert.equal(g.phase, 1);
   assert.deepEqual(g.players.map((p) => [p.empire, p.confirmed]), [["rome", true], ["egypt", false]]);
 });
 
@@ -175,7 +180,7 @@ test("someone can come back on another phone once the host agrees", async () => 
 
   const fresh = await ok(`/games/${code}/rejoin`, { name: " ANN " });
   const status = async () => (await ok(`/games/${code}/rejoin-status`, { token: fresh.token })).status;
-  const confirm = (token: string) => post(`/games/${code}/act`, { token, type: "confirm", turn: 1, phase: 0 });
+  const confirm = (token: string) => post(`/games/${code}/act`, { token, type: "confirm", turn: 1, phase: 1, value: 3 });
   assert.equal(await status(), "waiting");
   assert.equal((await confirm(fresh.token)).status, 401);
   await host({ type: "refuseRejoin", person: old.id });
@@ -199,4 +204,22 @@ test("stopping the server disconnects open screens, so they can find the new one
   const closed = new Promise((done) => socket.once("close", done));
   await stop();
   await closed;
+});
+
+test("players can ask for help, and only one game master goes", async () => {
+  const { ok, post, view } = await run();
+  const { code, hostToken } = await ok("/host/games", { password: "secret", config });
+  const { token, id } = await ok(`/games/${code}/join`, { name: "Ann" });
+  const host = (body: object) => post(`/games/${code}/host`, { token: hostToken, ...body });
+  assert.equal((await host({ type: "subscribe", subscription: subscription("gm") })).status, 200);
+  const sent = () => pushes.filter((p) => p.endpoint.endsWith("/gm")).map((p) => p.message.title);
+  await ok(`/games/${code}/act`, { token, type: "help", on: true });
+  await ok(`/games/${code}/act`, { token, type: "help", on: true });
+  assert.deepEqual(sent(), ["Ann needs help"]);
+  assert.equal((await host({ type: "answerHelp", person: id, name: "Sam" })).status, 200);
+  assert.match((await host({ type: "answerHelp", person: id, name: "Kim" })).body.error, /Sam is already helping Ann/);
+  assert.deepEqual((await view(code)).people[0]!.help, { by: "Sam" });
+  await host({ type: "endHelp", person: id });
+  assert.equal((await view(code)).people[0]!.help, undefined);
+  assert.equal((await host({ type: "answerHelp", person: id, name: "Kim" })).status, 409);
 });

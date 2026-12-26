@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { empiresIn, PHASES, SETS } from "../shared/data.ts";
-import { isOrderedMovement, lastSpace, movementOrder, mustGoBack, nextRequirement, waitingFor, type PublicGame } from "../shared/game.ts";
+import {
+  cardLines, isBuying, isOrderedMovement, lastSpace, movementOrder, mustGoBack, nextRequirement, TRADE_PHASE, waitingFor, type PublicGame,
+} from "../shared/game.ts";
 import { setupFor } from "../shared/setups.ts";
 import { createApp } from "../server/app.ts";
 
@@ -134,7 +136,7 @@ async function play(seed: number): Promise<string> {
   g = await host({ type: "start" });
   assert.equal(g.players.length, count);
 
-  const at = () => ({ turn: g.turn, phase: g.phase });
+  const at = () => ({ turn: g.turn, phase: g.phase, step: g.step });
   const token = (empire: string) => seats.get(g.people.find((p) => p.empire === empire)!.id)!;
   const lucky = pick(g.players).empire;
 
@@ -155,23 +157,26 @@ async function play(seed: number): Promise<string> {
     if (chance(0.03)) g = await act(token(pick(g.players).empire), { type: "military", on: chance(0.5) });
     if (chance(0.02) && g.canGoBack) {
       const before = here.turn * PHASES.length + here.phase;
-      g = await host({ type: "back" });
-      assert.ok(g.turn * PHASES.length + g.phase < before);
+      g = await host({ type: "back", ...here });
+      const after = g.turn * PHASES.length + g.phase;
+      assert.ok(after < before || (after === before && here.step === "buy" && g.step === "deal"));
       continue;
     }
 
     const waiting = waitingFor(g, g.config);
+    if (g.phase === TRADE_PHASE) assert.ok(waiting.length === 0 && g.tradeEndsAt !== undefined);
     if (waiting.length === 0) {
       g = await host({ type: "next", ...here });
       continue;
     }
-    if (isOrderedMovement(g, g.config)) {
-      assert.equal(waiting.length, 1);
-      const other = g.players.find((p) => !p.confirmed && p !== waiting[0]);
+    const oneByOne = isOrderedMovement(g, g.config) || isBuying(g);
+    if (oneByOne) {
+      assert.equal(waiting.length, isBuying(g) ? cardLines(g).filter((line) => line.some((p) => !p.confirmed)).length : 1);
+      const other = g.players.find((p) => !p.confirmed && !waiting.includes(p));
       if (other) assert.equal((await post(`/games/${code}/act`, { token: token(other.empire), type: "confirm", ...here })).status, 409);
     }
     // Now and then somebody never answers, and the host goes on without them.
-    const silent = !isOrderedMovement(g, g.config) && chance(0.05) ? pick(waiting).empire : null;
+    const silent = !oneByOne && chance(0.05) ? pick(waiting).empire : null;
     const input = PHASES[g.phase]!.input;
     for (const p of shuffle(waiting)) {
       if (p.empire === silent) continue;
@@ -184,8 +189,8 @@ async function play(seed: number): Promise<string> {
       g = await act(token(p.empire), { type: "confirm", ...here, ...answer });
     }
     check(g);
-    const moved = g.turn !== here.turn || g.phase !== here.phase;
-    if (isOrderedMovement(g, g.config) && !moved) continue;
+    const moved = g.turn !== here.turn || g.phase !== here.phase || g.step !== here.step;
+    if (oneByOne && !moved) continue;
     assert.equal(moved, g.config.autoAdvance && silent === null);
     if (!moved) g = await host({ type: "next", ...here });
   }

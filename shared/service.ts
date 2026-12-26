@@ -20,6 +20,8 @@ export interface StoredGame {
   /** Earlier states, newest last, so the host can go back. */
   history: GameState[];
   members: Member[];
+  /** Where to notify the game masters. */
+  hostSubscriptions?: PushSubscription[];
 }
 
 export interface Options {
@@ -83,8 +85,10 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
       online: [...(connections.get(game.code)?.values() ?? [])].includes(m.id),
       push: m.subscriptions.length > 0,
       rejoining: m.rejoinToken !== undefined,
+      ...(m.help && { help: m.help }),
     })),
     canGoBack: game.history.length > 0,
+    now: Date.now(),
   });
 
   function broadcast(game: StoredGame): void {
@@ -120,6 +124,22 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
       if (member.empire && empires.includes(member.empire)) notifyMember(game, member, title, body(member.empire));
   }
 
+  function notifyHosts(game: StoredGame, title: string, body: string): void {
+    for (const subscription of game.hostSubscriptions ?? []) {
+      void pusher.send(subscription, { title, body, url: `/host/${game.code}` }).then((alive) => {
+        if (alive) return;
+        game.hostSubscriptions = game.hostSubscriptions?.filter((s) => s !== subscription);
+        commit(game);
+      });
+    }
+  }
+
+  function subscribe(list: PushSubscription[], value: unknown, most: number): PushSubscription[] {
+    const subscription = parseSubscription(value);
+    if (!subscription) throw new RuleError("This browser's notifications aren't supported.");
+    return [...list.filter((s) => s.endpoint !== subscription.endpoint), subscription].slice(-most);
+  }
+
   function notifyMember(game: StoredGame, member: Member, title: string, body: string): void {
     const message = { title, body, url: `/play/${game.code}` };
     for (const subscription of member.subscriptions) {
@@ -131,14 +151,19 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
     }
   }
 
-  function notifyWaiting(game: StoredGame): void {
+  /** Notifies everyone the game is waiting for, except those it was already waiting for. */
+  function notifyWaiting(game: StoredGame, already: string[] = []): void {
     const { state, config } = game;
     const phase = PHASES[state.phase]!;
-    const waiting = rules.waitingFor(state, config).map((p) => p.empire);
-    if (rules.isOrderedMovement(state, config)) {
-      notify(game, waiting, "Your turn to move", () => phase.todo);
-      return;
+    const waiting = rules.waitingFor(state, config).map((p) => p.empire).filter((empire) => !already.includes(empire));
+    if (rules.isOrderedMovement(state, config)) return notify(game, waiting, "Your turn to move", () => phase.todo);
+    if (rules.isBuying(state)) return notify(game, waiting, "Your turn to buy trade cards", () => `${rules.todo(state)} Don't trade yet.`);
+    if (state.tradeEndsAt !== undefined) {
+      const minutes = Math.round((state.tradeEndsAt - Date.now()) / 60_000);
+      return notify(game, state.players.map((p) => p.empire), "Start trading", () => `You have ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`);
     }
+    if (phase.input === "ast")
+      return notify(game, waiting, "Does your A.S.T. marker move?", (empire) => `Check whether you have ${rules.nextRequirement(rules.findPlayer(state, empire), config).also}.`);
     const order = rules.movementOrder(state.players).map((p) => p.empire);
     notify(game, waiting, `Turn ${state.turn}: ${phase.name}`, (empire) =>
       state.phase === rules.MOVEMENT_PHASE
@@ -151,13 +176,33 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
     const before = structuredClone(game.state);
     rules.advance(game.state, game.config, Date.now());
     game.history = [...game.history, before].slice(-HISTORY);
-    notifyWaiting(game);
+    begin(game);
   }
 
-  function afterConfirm(game: StoredGame): void {
-    if (rules.waitingFor(game.state, game.config).length > 0) {
-      if (rules.isOrderedMovement(game.state, game.config)) notifyWaiting(game);
-    } else if (game.config.autoAdvance) nextPhase(game);
+  /** Tells players about a new phase, or moves on at once if the app could answer for all of them. */
+  function begin(game: StoredGame): void {
+    const { state, config } = game;
+    if (config.autoAdvance && rules.needsConfirm(state, config) && rules.waitingFor(state, config).length === 0) nextPhase(game);
+    else notifyWaiting(game);
+  }
+
+  function confirm(game: StoredGame, empire: string, body: Body): void {
+    const waiting = () => rules.waitingFor(game.state, game.config).map((p) => p.empire);
+    const before = waiting();
+    rules.confirm(game.state, game.config, empire, body);
+    if (waiting().length > 0) notifyWaiting(game, before);
+    else if (game.config.autoAdvance) nextPhase(game);
+  }
+
+  /** Runs every second, to tell players when the time for trading is up. */
+  function tick(): void {
+    for (const game of games.values()) {
+      const { state } = game;
+      if (state.status !== "playing" || state.tradeAlarm || state.tradeEndsAt === undefined || state.tradeEndsAt > Date.now()) continue;
+      state.tradeAlarm = true;
+      notify(game, state.players.map((p) => p.empire), "Trading time is up", () => "Finish the deal you're in, but don't start a new one.");
+      commit(game);
+    }
   }
 
   // --- People ---
@@ -210,12 +255,16 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
   function playerAction(game: StoredGame, member: Member, body: Body): void {
     const { state, config } = game;
     if (body.type === "subscribe") {
-      const subscription = parseSubscription(body.subscription);
-      if (!subscription) throw new RuleError("This browser's notifications aren't supported.");
-      member.subscriptions = [
-        ...member.subscriptions.filter((s) => s.endpoint !== subscription.endpoint),
-        subscription,
-      ].slice(-3);
+      member.subscriptions = subscribe(member.subscriptions, body.subscription, 3);
+      return;
+    }
+    if (body.type === "help") {
+      if (body.on !== true) delete member.help;
+      else if (!member.help) {
+        member.help = { by: null };
+        const empire = member.empire ? ` (${rules.empireName(member.empire)})` : "";
+        notifyHosts(game, `${member.name}${empire} needs help`, "Open the host view to say you're on your way.");
+      }
       return;
     }
     if (body.type === "pick") {
@@ -231,13 +280,13 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
       case "confirm":
         // The phase guards against a tap that arrives just after the game has moved on.
         if (body.turn !== state.turn || body.phase !== state.phase) throw new RuleError("The game has moved on to the next phase.");
-        rules.confirm(state, config, member.empire, body);
-        return afterConfirm(game);
+        return confirm(game, member.empire, body);
       case "unconfirm":
-        rules.findPlayer(state, member.empire).confirmed = false;
-        return;
+        return rules.unconfirm(state, config, member.empire);
       case "military":
         return rules.edit(state, config, member.empire, { military: body.on });
+      case "wonder":
+        return rules.edit(state, config, member.empire, { wonder: body.on });
     }
     throw new HttpError(400, "Unknown action.");
   }
@@ -271,11 +320,15 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
       }
       case "start":
         rules.start(state, config, new Set(game.members.flatMap((m) => m.empire ?? [])), Date.now());
-        return notifyWaiting(game);
+        return begin(game);
       case "next":
-        if (body.turn !== state.turn || body.phase !== state.phase) throw new RuleError("The game has already moved on.");
+        if (body.turn !== state.turn || body.phase !== state.phase || body.step !== state.step) throw new RuleError("The game has already moved on.");
         return nextPhase(game);
+      case "addTime":
+        return rules.addTradeTime(state, body.minutes, Date.now());
       case "back": {
+        // Two game masters can press this at the same moment.
+        if (body.turn !== state.turn || body.phase !== state.phase || body.step !== state.step) throw new RuleError("The game has already moved.");
         const previous = game.history.pop();
         if (!previous) throw new RuleError("There's nothing to go back to.");
         game.state = previous;
@@ -289,13 +342,26 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
       case "edit":
         return rules.edit(state, config, String(body.empire), (body.patch ?? {}) as Body);
       case "confirmFor":
-        rules.confirm(state, config, String(body.empire), body);
-        return afterConfirm(game);
+        return confirm(game, String(body.empire), body);
       case "nudge":
         return notify(game, rules.waitingFor(state, config).map((p) => p.empire), "Everyone is waiting for you", () => {
           const phase = PHASES[state.phase]!;
-          return `${phase.name}: ${phase.todo}`;
+          return `${phase.name}: ${rules.todo(state)}`;
         });
+      case "subscribe":
+        game.hostSubscriptions = subscribe(game.hostSubscriptions ?? [], body.subscription, 12);
+        return;
+      case "answerHelp": {
+        const member = memberById(game, body.person);
+        if (!member.help) throw new RuleError(`${member.name} doesn't need help anymore.`);
+        if (member.help.by !== null) throw new RuleError(`${member.help.by} is already helping ${member.name}.`);
+        const by = (typeof body.name === "string" && body.name.trim().slice(0, 24)) || "A game master";
+        member.help = { by };
+        return notifyMember(game, member, "Help is on the way", `${by} is coming to you.`);
+      }
+      case "endHelp":
+        delete memberById(game, body.person).help;
+        return;
       case "assign":
         return pickEmpire(game, memberById(game, body.person), body.empire);
       case "remove": {
@@ -356,6 +422,7 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
       movement: v.movement === "ordered" ? "ordered" : "together",
       autoAdvance: v.autoAdvance === true,
       skipWithoutCities: v.skipWithoutCities === true,
+      tradeMinutes: v.tradeMinutes === undefined ? rules.DEFAULT_TRADE_MINUTES : (v.tradeMinutes as number),
     };
     rules.checkConfig(config);
     return config;
@@ -456,5 +523,5 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
     };
   }
 
-  return { api, broadcast, connect };
+  return { api, broadcast, connect, tick };
 }

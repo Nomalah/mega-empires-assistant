@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { empiresIn, PHASES, trackOf, type SetId } from "../shared/data.ts";
-import { advance, confirm, edit, endNotice, movementOrder, newLobby, RuleError, start, waitingFor, type Config } from "../shared/game.ts";
+import {
+  addTradeTime, advance, automaticMove, cardLines, confirm, edit, endNotice, isBuying, movementOrder, newLobby, RuleError, start, taxOutlook, waitingFor, type Config,
+} from "../shared/game.ts";
 import { blocksOf, setupFor } from "../shared/setups.ts";
 
 const config: Config = {
@@ -18,6 +20,8 @@ function game(overrides: Partial<Config> = {}) {
   const c = { ...config, ...overrides };
   g.status = "picking";
   start(g, c, new Set(c.empires), 0);
+  // Tests jump straight to a phase, so nobody has confirmed anything yet.
+  for (const p of g.players) p.confirmed = false;
   return { g, c, find: (id: string) => g.players.find((p) => p.empire === id)! };
 }
 
@@ -186,4 +190,105 @@ test("skipping without cities is decided each turn, before Trade Cards", () => {
   g.phase = at("City Construction");
   advance(g, c, 0);
   assert.equal(g.phase, at("A.S.T."));
+});
+
+test("trade cards are dealt and then bought in order of cities, block by block", () => {
+  const { g, c, find } = game();
+  g.phase = PHASES.findIndex((p) => p.name === "City Construction");
+  find("minoa").cities = 3;
+  find("saba").cities = 0;
+  find("assyria").cities = 3;
+  advance(g, c, 0);
+  const lines = () => cardLines(g).map((line) => line.map((p) => p.empire));
+  assert.equal(g.step, "deal");
+  assert.deepEqual(lines(), [["minoa", "assyria"]]);
+  assert.deepEqual(waitingFor(g, c), []);
+
+  advance(g, c, 0);
+  assert.ok(isBuying(g));
+  assert.deepEqual(lines(), [["saba", "minoa", "assyria"]]);
+  assert.throws(() => confirm(g, c, "minoa", {}), RuleError);
+  for (const empire of ["saba", "minoa", "assyria"]) {
+    assert.deepEqual(waitingFor(g, c).map((p) => p.empire), [empire]);
+    confirm(g, c, empire, {});
+  }
+
+  const all = empiresIn(["west", "east"]).map((e) => e.id);
+  const big = game({ empires: all });
+  big.g.phase = PHASES.findIndex((p) => p.name === "Trade Cards");
+  big.g.step = "buy";
+  assert.equal(waitingFor(big.g, big.c).length, 2);
+});
+
+test("the trade timer can be changed, and nobody confirms trading", () => {
+  const minute = 60_000;
+  const { g, c } = game({ tradeMinutes: 12, confirm: PHASES.map(() => true) });
+  assert.throws(() => addTradeTime(g, 1, 0), RuleError);
+  g.phase = PHASES.findIndex((p) => p.name === "Trade Cards");
+  g.step = "buy";
+  advance(g, c, 1000);
+  assert.equal(g.tradeEndsAt, 1000 + 12 * minute);
+  assert.deepEqual(waitingFor(g, c), []);
+  addTradeTime(g, -2, 1000);
+  assert.equal(g.tradeEndsAt, 1000 + 10 * minute);
+  addTradeTime(g, 5, 20 * minute);
+  assert.equal(g.tradeEndsAt, 25 * minute);
+  addTradeTime(g, -9, 21 * minute);
+  assert.equal(g.tradeEndsAt, 21 * minute);
+  advance(g, c, 0);
+  assert.equal(g.tradeEndsAt, undefined);
+});
+
+test("markers move by themselves unless it depends on civilization advances", () => {
+  const { g, c, find } = game();
+  const p = find("assyria");
+  const move = (ast: number, cities: number, extra: Partial<Config> = {}, wonder = false) => {
+    Object.assign(p, { ast, cities, wonder });
+    return automaticMove(p, { ...c, ...extra });
+  };
+  assert.equal(move(1, 0), "advance");
+  assert.equal(move(5, 1), "stay");
+  assert.equal(move(5, 2), "advance");
+  assert.equal(move(5, 1, {}, true), "advance");
+  assert.equal(move(8, 2), "stay");
+  assert.equal(move(8, 3), null);
+  assert.equal(move(9, 3), "advance");
+  assert.equal(move(9, 0, { expert: true }), "back");
+  assert.equal(move(16, 9), "stay");
+
+  find("minoa").cities = 0;
+  find("saba").cities = 9;
+  Object.assign(p, { ast: 8, cities: 2, wonder: false });
+  g.phase = PHASES.findIndex((x) => x.name === "Civilization Advances");
+  advance(g, c, 0);
+  assert.deepEqual(waitingFor(g, c), []);
+  edit(g, c, "assyria", { cities: 3 });
+  assert.deepEqual(waitingFor(g, c), [p]);
+  confirm(g, c, "assyria", { choice: "advance" });
+  advance(g, c, 0);
+  assert.deepEqual(g.players.map((x) => x.ast), [2, 2, 9]);
+});
+
+test("tax collection confirms itself for players without cities", () => {
+  const { g, c, find } = game();
+  g.phase = PHASES.length - 1;
+  find("saba").cities = 2;
+  advance(g, c, 0);
+  assert.equal(g.phase, 0);
+  assert.deepEqual(waitingFor(g, c).map((p) => p.empire), ["saba"]);
+  confirm(g, c, "saba", {});
+  edit(g, c, "minoa", { cities: 1 });
+  assert.deepEqual(waitingFor(g, c).map((p) => p.empire), ["minoa"]);
+});
+
+test("a tax revolt is certain only when the tokens in stock are known", () => {
+  const { find } = game();
+  const p = find("minoa");
+  Object.assign(p, { cities: 5, census: 20 });
+  assert.deepEqual(taxOutlook(p, null), { due: 10, risk: "possible" });
+  p.census = 48;
+  assert.deepEqual(taxOutlook(p, null), { due: 10, risk: "likely" });
+  // The rulebook's example: 5 cities and 7 tokens in stock.
+  assert.deepEqual(taxOutlook(p, 7), { due: 10, risk: "certain", revolting: 2 });
+  assert.deepEqual(taxOutlook(p, 10), { due: 10, risk: "none" });
 });

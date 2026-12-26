@@ -10,13 +10,24 @@ This is an unofficial fan project. Trading, calamities and civilization advances
 2. Players open your address on their phones and enter the code and their name. They wait in the waiting room.
 3. Once everyone is there, press **Everyone's here**. The app counts the players and puts the empires from the rulebook's setup in play. The rest of the map goes dark.
 4. Players tap a free empire on the map. The projector fills in each one with its color and its player's name.
-5. Press **Start**. Each phase ends when everyone has confirmed. The host can remind people, go on without them, or go back a phase. The host view also corrects any number, answers for someone whose phone has died, or hands an empire to a different person. Players who have finished the phase go dark on the projector.
+5. Press **Start**. Each phase ends when everyone has confirmed. The host can remind people, go on without them, or go back a step. The host view also corrects any number, answers for someone whose phone has died, or hands an empire to a different person. Players who have finished the phase go dark on the projector.
+
+A few phases work differently:
+
+- **Tax Collection** confirms itself for players without cities.
+- **Trade Cards** has two steps. First the cards are dealt, and each phone shows who is just before that player in line. Then players buy extra cards one at a time, in the same order. Each trade block has its own line.
+- **Trade** runs on a timer. The host sets its length in the setup, and can add time, take time off or end it early. When the time is up, the projector and the host view ring a bell. Browsers only allow that sound after someone has clicked on the page once.
+- **A.S.T.** markers move by themselves, based on the cities players entered. The app only asks a player when entering a new age depends on their civilization advances.
 
 While nobody has a city, the app goes from City Construction straight to the A.S.T. You can turn that off in the setup.
 
 For some player counts there's no published setup. All the empires in your sets are then open, and the host clicks the ones to leave out on the map.
 
-The host can log in on several devices at once, such as the projector and their own phone.
+## Several game masters
+
+Any number of game masters can log in at `/host` with the same password and their own name, on a computer or a phone, and open the same game. They all have the same controls, and if two of them press the same button at once, it only counts once.
+
+Players have a **Get help** button. It alerts every game master, also with a notification for those who turned that on. The first one to press **I'm going** takes it, and the player sees who is coming.
 
 ## Try it without a server
 

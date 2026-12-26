@@ -2,11 +2,12 @@ import { useId } from "preact/hooks";
 import { EMPIRES, empiresIn, getEmpire, type SetId } from "../../shared/data.ts";
 import type { PublicGame } from "../../shared/game.ts";
 import { asset } from "./env.ts";
+import { fogOver, type Panel } from "./fog.ts";
 import { REGIONS } from "./regions.ts";
 import { retryImage } from "./ui.tsx";
 
 /** The parts of the board that come with each set, as x, y, width and height on the map. */
-const PANELS: Record<SetId, [number, number, number, number][]> = {
+const PANELS: Record<SetId, Panel[]> = {
   west: [[0, 658, 697, 483]],
   east: [[697, 658, 700, 483]],
   silk: [[739, 484, 658, 174], [1222, 175, 175, 309]],
@@ -71,6 +72,7 @@ export function EmpireMap({ game, highlight, mine, canTap, onTap }: Props) {
             onClick={r.tap ? () => onTap!(r.empire) : undefined}
           />
         ))}
+        <image class="fog" href={fogOver(panels, x, y, width, height)} x={x} y={y} width={width} height={height} preserveAspectRatio="none" />
       </g>
       {regions.filter((r) => available.has(r.empire) && r.state !== "out").map((r) => {
         const { x, y, room } = REGIONS[r.empire]!;

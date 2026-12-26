@@ -132,9 +132,12 @@ export function createApp({ dataDir, webDir, hostPassword, pusher }: Options): A
     }
   }, 25_000);
 
+  const clock = setInterval(service.tick, 1000);
+
   const stop = () =>
     new Promise<void>((done) => {
       clearInterval(heartbeat);
+      clearInterval(clock);
       server.close(() => done());
       server.closeAllConnections();
       // The server doesn't count these as its own, and would wait for them forever.
