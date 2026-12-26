@@ -10,7 +10,7 @@ This is an unofficial fan project. Trading, calamities and civilization advances
 2. Players open your address on their phones and enter the code and their name. They wait in the waiting room.
 3. Once everyone is there, press **Everyone's here**. The app counts the players and puts the empires from the rulebook's setup in play. The rest of the map goes dark.
 4. Players tap a free empire on the map. The projector fills in each one with its color and its player's name.
-5. Press **Start**. Each phase ends when everyone has confirmed. The host can remind people, go on without them, or go back a phase. The host view also corrects any number, answers for someone without a phone, or hands an empire to a different person. Players who have finished the phase go dark on the projector.
+5. Press **Start**. Each phase ends when everyone has confirmed. The host can remind people, go on without them, or go back a phase. The host view also corrects any number, answers for someone whose phone has died, or hands an empire to a different person. Players who have finished the phase go dark on the projector.
 
 While nobody has a city, the app goes from City Construction straight to the A.S.T. You can turn that off in the setup.
 

@@ -296,9 +296,6 @@ export function createService({ games, save, hostPassword, same, pusher }: Optio
           const phase = PHASES[state.phase]!;
           return `${phase.name}: ${phase.todo}`;
         });
-      case "addPerson":
-        addMember(game, body.name);
-        return;
       case "assign":
         return pickEmpire(game, memberById(game, body.person), body.empire);
       case "remove": {

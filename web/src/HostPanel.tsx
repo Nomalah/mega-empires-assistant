@@ -155,7 +155,6 @@ function Sets({ game, busy, act }: { game: PublicGame; busy: boolean; act: HostA
 }
 
 function People({ game, busy, act }: { game: PublicGame; busy: boolean; act: HostAct }) {
-  const [name, setName] = useState("");
   const [ending, setEnding] = useState(false);
   const open = game.status === "picking" ? game.config.empires : game.players.map((p) => p.empire);
   return (
@@ -183,10 +182,6 @@ function People({ game, busy, act }: { game: PublicGame; busy: boolean; act: Hos
           </li>
         ))}
       </ul>
-      <form class="row" onSubmit={(e) => { e.preventDefault(); void act({ type: "addPerson", name }).then((ok) => ok && setName("")); }}>
-        <input aria-label="Name" placeholder="Player without a phone" value={name} maxLength={24} onInput={(e) => setName(e.currentTarget.value)} />
-        <button disabled={busy || !name.trim()}>Add</button>
-      </form>
       {game.status === "playing" && (
         <div class="row end">
           {ending ? (
