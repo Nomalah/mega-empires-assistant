@@ -165,3 +165,25 @@ test("phases that need cities are skipped until someone has one", () => {
   advance(g, c, 0);
   assert.equal(PHASES[g.phase]!.name, "Trade Cards");
 });
+
+test("skipping without cities is decided each turn, before Trade Cards", () => {
+  const { g, c } = game({ skipWithoutCities: true });
+  const at = (name: string) => PHASES.findIndex((p) => p.name === name);
+  const cities = (n: number) => g.players.forEach((p) => { p.cities = n; });
+
+  g.phase = at("City Construction");
+  cities(1);
+  advance(g, c, 0);
+  assert.equal(g.phase, at("Trade Cards"));
+
+  // Everyone loses their cities during the turn: the rest of it is still played.
+  g.phase = at("Calamity Resolution");
+  cities(0);
+  advance(g, c, 0);
+  assert.equal(g.phase, at("Special Abilities"));
+
+  // In a later turn without cities, the phases are skipped again.
+  g.phase = at("City Construction");
+  advance(g, c, 0);
+  assert.equal(g.phase, at("A.S.T."));
+});

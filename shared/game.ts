@@ -171,11 +171,15 @@ export function confirm(g: GameState, config: Config, empire: string, answer: { 
   p.confirmed = true;
 }
 
-/** Trade Cards up to Civilization Advances do nothing while nobody has a city. */
+/**
+ * The rulebook goes from City Construction to the A.S.T. in any turn where nobody has a city.
+ * That is decided before Trade Cards: losing the last city later in the turn skips nothing,
+ * because players can still hold cards to spend.
+ */
 const FIRST_CITY_PHASE = PHASES.findIndex((p) => p.name === "Trade Cards");
 const LAST_PHASE = PHASES.length - 1;
 export const isSkipped = (g: GameState, config: Config, phase: number) =>
-  !!config.skipWithoutCities && phase >= FIRST_CITY_PHASE && phase < LAST_PHASE && g.players.every((p) => p.cities === 0);
+  !!config.skipWithoutCities && (g.phase < FIRST_CITY_PHASE || g.phase === LAST_PHASE) && phase >= FIRST_CITY_PHASE && phase < LAST_PHASE && g.players.every((p) => p.cities === 0);
 
 export function advance(g: GameState, config: Config, now: number): void {
   if (g.status !== "playing") throw new RuleError("The game isn't running.");
