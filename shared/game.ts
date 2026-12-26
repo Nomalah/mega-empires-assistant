@@ -137,6 +137,15 @@ export function taxOutlook(p: Player, stock: number | null): { due: number; risk
 
 export const isBuying = (g: GameState) => g.phase === TRADE_CARDS_PHASE && g.step === "buy";
 
+/** Turn on whose square the Pirate Incursion token lies, in games with the Far East. */
+const PIRATE_INCURSION_TURN = 6;
+
+/** The event that happens as this turn begins. It stays up for two phases, because the first can pass at once. */
+export const turnEvent = (g: GameState): string | null =>
+  g.status === "playing" && g.turn === PIRATE_INCURSION_TURN && g.phase <= TAX_PHASE + 1 && familiesIn(g).includes("far")
+    ? "First resolve Pirate Incursion. Lowest census first, each player moves a pirate ship 1 step."
+    : null;
+
 /** The number of a phase, and the letter of one of its steps, as in the rulebook. */
 export const stepNumber = (phase: number, step?: number) => `${phase + 1}${step === undefined ? "" : "abcd"[step]}`;
 

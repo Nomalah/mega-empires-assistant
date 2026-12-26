@@ -36,6 +36,10 @@ export function sameBlock(g: GameState, a: string, b: string): boolean {
   return of.get(a) === of.get(b);
 }
 
+/** The Silk Road's rules keep tax revolts inside a block. Games of only the West and East don't have that rule. */
+export const revoltsStayInBlock = (g: GameState) =>
+  blocks(g).size > 0 && g.players.some((p) => !["west", "east"].includes(getEmpire(p.empire).set));
+
 /** Which advances and calamities an empire has to do with. */
 export function familyOf(g: GameState, empire: string): Family {
   const block = blocks(g).get(empire);
@@ -136,7 +140,7 @@ function openClaim(g: GameState): { event: Held | Revolt; pool: Player[] } | und
   const revolt = currentRevolt(g);
   if (revolt) {
     if (revolt.gains !== undefined) return;
-    return { event: revolt, pool: g.players.filter((p) => !g.revolts!.some((r) => r.empire === p.empire) && sameBlock(g, p.empire, revolt.empire)) };
+    return { event: revolt, pool: g.players.filter((p) => !g.revolts!.some((r) => r.empire === p.empire) && (!revoltsStayInBlock(g) || sameBlock(g, p.empire, revolt.empire))) };
   }
   const event = currentHeld(g).find(needsGains);
   return event && { event, pool: g.players.filter((p) => p.empire !== event.empire && (getCalamity(event.id).kind !== "fixed" || sameBlock(g, p.empire, event.empire))) };

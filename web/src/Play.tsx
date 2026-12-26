@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ERAS, getEmpire, MAX_CITIES, MAX_TOKENS, PHASES } from "../../shared/data.ts";
 import {
-  astCities, cardLines, empireName, endNotice, eraAt, isAutomatic, isBuying, movementOrder, MOVEMENT_PHASE, needsConfirm, nextRequirement, phaseTitle, taxOutlook, todo,
+  astCities, cardLines, empireName, endNotice, turnEvent, eraAt, isAutomatic, isBuying, movementOrder, MOVEMENT_PHASE, needsConfirm, nextRequirement, phaseTitle, taxOutlook, todo,
   ABILITIES_PHASE, ADVANCES_PHASE, progressOrder, SELECTION_PHASE, RESOLUTION_PHASE, TAX_PHASE, TRADE_CARDS_PHASE, waitingFor, type AstChoice, type Player, type PublicGame,
 } from "../../shared/game.ts";
 import { currentCalamity, currentRevolt, familyOf, isEventStep } from "../../shared/resolution.ts";
@@ -233,7 +233,7 @@ function Turn({ game, player, busy, act }: { game: PublicGame; player: Player; b
   const order = movementOrder(game.players);
   const place = order.indexOf(player) + 1;
   const need = nextRequirement(player, config);
-  const notice = endNotice(game, config);
+  const notice = endNotice(game, config) ?? turnEvent(game);
   const block = blocksOf(game.players.map((p) => p.empire)).get(player.empire);
   const buying = isBuying(game);
   const title = phaseTitle(game);

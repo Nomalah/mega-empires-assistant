@@ -9,7 +9,7 @@ export const RULES: { text: string[]; far?: string[] }[] = [
     text: [
       "Move 2 tokens from stock to treasury for each of your cities. You can't skip this.",
       "If your stock is too small, move all of it. Each city you couldn't fully pay for revolts.",
-      "Revolting cities go to the player with the most cities in stock, then the most tokens in stock. Players with a revolt of their own don't count, and with 12 or more players it has to be someone in your block.",
+      "Revolting cities go to the player with the most cities in stock, then the most tokens in stock. Players with a revolt of their own don't count. With 12 or more players and the Far East or The Silk Road, it has to be someone in your block.",
       "That player chooses the cities. If they run out of cities in stock, pirates take the rest.",
     ],
   },
@@ -119,7 +119,10 @@ export const RULES: { text: string[]; far?: string[] }[] = [
       "Put used cards back under their stacks: shuffle them, but keep the calamity that can't be traded at the very bottom.",
       "When the game ends, you score 1 for each city, 1, 3 or 6 for each advance, 5 for each A.S.T. space, and 5 if you're the only one in your block to have reached the last age.",
     ],
-    far: ["If the turn marker lands on an event token, flip it and do what it says."],
+    far: [
+      "If the turn marker lands on an event token, flip it and do what it says.",
+      "Pirate Incursion comes as turn 6 begins. The lowest census goes first. You move a pirate ship 1 step, to a coast with a player's tokens or city if possible. Each ship moves only once.",
+    ],
   },
 ];
 

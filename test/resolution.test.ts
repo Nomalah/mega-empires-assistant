@@ -3,10 +3,10 @@ import { test } from "node:test";
 import { CALAMITIES, calamityLimits, overLimit } from "../shared/calamities.ts";
 import { ADVANCES, advancesMentioned, ONLY_CREDITS, RULES, type Family } from "../shared/cheatsheet.ts";
 import { empiresIn, PHASES, type SetId } from "../shared/data.ts";
-import { advance, confirm, endBreak, finish, newLobby, RESOLUTION_PHASE, RuleError, SELECTION_PHASE, start, takeBreak, TAX_PHASE, type Config } from "../shared/game.ts";
+import { advance, confirm, endBreak, finish, newLobby, RESOLUTION_PHASE, RuleError, SELECTION_PHASE, start, takeBreak, TAX_PHASE, turnEvent, type Config } from "../shared/game.ts";
 import { awards, citiesLost, paceOf } from "../shared/recap.ts";
 import {
-  addCalamity, askedForStock, choicesFor, choosing, currentCalamity, currentHeld, eventActors, keepCalamities, sameBlock, setBeneficiary, settle, skipEvent, visibleCalamities,
+  revoltsStayInBlock, addCalamity, askedForStock, choicesFor, choosing, currentCalamity, currentHeld, eventActors, keepCalamities, sameBlock, setBeneficiary, settle, skipEvent, visibleCalamities,
 } from "../shared/resolution.ts";
 
 function game(count = 6, sets: SetId[] = ["west", "east"]) {
@@ -180,4 +180,16 @@ test("the cheat sheet covers every phase and every civilization advance", () => 
   }
   const stacks = CALAMITIES.map((c) => c.stack);
   assert.deepEqual(stacks, stacks.toSorted((a, b) => a - b));
+});
+
+test("only the Far East and The Silk Road bring pirates, and keep tax revolts in a block", () => {
+  const west = game(18).g;
+  const far = game(8, ["feNorth", "feSouth"]).g;
+  const all = game(30, ["west", "east", "feNorth", "feSouth", "silk"]).g;
+  assert.deepEqual([west, far, all].map(revoltsStayInBlock), [false, false, true]);
+  for (const g of [west, far, all]) Object.assign(g, { turn: 6, phase: TAX_PHASE });
+  assert.equal(turnEvent(west), null);
+  assert.match(turnEvent(far)!, /Pirate Incursion/);
+  far.turn = 7;
+  assert.equal(turnEvent(far), null);
 });

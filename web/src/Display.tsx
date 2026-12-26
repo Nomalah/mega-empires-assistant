@@ -2,7 +2,7 @@ import qrcode from "qrcode-generator";
 import { Fragment } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ERAS, getEmpire, MAX_CITIES, PHASES, trackOf } from "../../shared/data.ts";
-import { empireName, endNotice, eraAt, isBuying, isSkipped, movementOrder, needsConfirm, stepsOf, todo, TRADE_CARDS_PHASE, waitingFor, type Player, type PublicGame } from "../../shared/game.ts";
+import { empireName, endNotice, turnEvent, eraAt, isBuying, isSkipped, movementOrder, needsConfirm, stepsOf, todo, TRADE_CARDS_PHASE, waitingFor, type Player, type PublicGame } from "../../shared/game.ts";
 import { currentCalamity, currentHeld, isEventStep } from "../../shared/resolution.ts";
 import { blocksOf, type Block } from "../../shared/setups.ts";
 import { useGame, useWakeLock } from "./api.ts";
@@ -165,7 +165,7 @@ function Board({ game }: { game: PublicGame }) {
   const lining = isBuying(game) || game.step === "deal";
   const buying = isBuying(game);
   const calamity = currentCalamity(game);
-  const notice = endNotice(game, config);
+  const notice = endNotice(game, config) ?? turnEvent(game);
   return (
     <div class="board" style={{ "--players": players.length }}>
       <Succession game={game} names={names} />

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { empiresIn, ERAS, MAX_CITIES, MAX_TOKENS, PHASES, SETS } from "../../shared/data.ts";
-import { astCities, empireName, eraAt, lastSpace, isBuying, nextRequirement, phaseTitle, TRADE_CARDS_PHASE, waitingFor, type Player, type PublicGame } from "../../shared/game.ts";
+import { astCities, empireName, eraAt, lastSpace, isBuying, nextRequirement, phaseTitle, turnEvent, TRADE_CARDS_PHASE, waitingFor, type Player, type PublicGame } from "../../shared/game.ts";
 import { getCalamity } from "../../shared/calamities.ts";
 import { askedForStock, calamitiesIn, choosing, currentCalamity, currentHeld, currentRevolt, isEventStep } from "../../shared/resolution.ts";
 import { paceOf } from "../../shared/recap.ts";
@@ -269,6 +269,7 @@ export function HostPanel({ code }: { code: string }) {
       </header>
       {!online && <p class="offline" role="status">Connection lost. Trying again…</p>}
       <Problem>{error}</Problem>
+      {turnEvent(game) && <p class="notice"><strong>{turnEvent(game)}</strong></p>}
       <HelpRequests game={game} busy={busy} act={act} />
       <RejoinRequests game={game} busy={busy} act={act} />
       <EventPanel game={game} busy={busy} act={act} />
