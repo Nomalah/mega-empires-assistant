@@ -24,10 +24,13 @@ interface Piece {
   done?: boolean;
 }
 
-/** The game prints even numbers in white and odd ones in black. */
+/**
+ * The game prints even numbers in white and odd ones in black, and that stays so when a piece is
+ * darkened: under black text it turns a dull grey instead of near-black, or the text would vanish.
+ */
 const pieceStyle = (empire: string) => {
   const { ast, color } = getEmpire(empire);
-  return { "--color": color, "--ink": ast % 2 === 0 ? "#fff" : "#000" };
+  return ast % 2 === 0 ? { "--color": color, "--ink": "#fff", "--dark": "#14100d" } : { "--color": color, "--ink": "#000", "--dark": "#7b756e" };
 };
 
 /** An empire's square marker from the game, with its number and name. */
